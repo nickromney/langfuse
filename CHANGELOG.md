@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
 ### Changed
 
 - Langfuse web and worker move from 4.89.0 to 4.90.0, both pinned by tag and digest. The chart `appVersion` follows.
