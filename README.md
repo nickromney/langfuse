@@ -80,7 +80,7 @@ Offline targets, which need no cluster: `lint` (shellcheck, yamllint, `helm lint
 
 ## Using a release
 
-Releases publish the chart as a classic Helm repository. Until the first release (v0.1.0) is published, the repository URL below does not resolve, and you need a checkout of this repository instead.
+Releases publish the chart as a classic Helm repository. 
 
 ```bash
 helm repo add langfuse-stack https://nickromney.github.io/langfuse
