@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - The Helm repository index is now published by a separate workflow that runs on `main` after a release and rebuilds the index from the published releases. The 0.1.0 release workflow could not deploy to GitHub Pages from a tag.
+- The release tests no longer assume the repository is at 0.1.0, which made `make release` fail for any later version.
 - CI no longer runs twice for pull requests or again for tags.
 
 ## [0.1.0] - 2026-12-07

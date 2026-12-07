@@ -25,6 +25,10 @@ class ReleaseTests(unittest.TestCase):
             dest = self.repo / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / name, dest)
+        # The fixture always starts at 0.1.0, whatever this repository has released.
+        (self.repo / 'VERSION').write_text('0.1.0\n')
+        chart = self.repo / 'chart/langfuse-stack/Chart.yaml'
+        chart.write_text(re.sub(r'(?m)^version: .*$', 'version: 0.1.0', chart.read_text()))
         (self.repo / 'CHANGELOG.md').write_text('# Changes\n\n## [Unreleased]\n\n- New feature\n')
         run('git', 'init', '-b', 'main', cwd=self.repo)
         for key, value in [('user.name', 'Test'), ('user.email', 'test@example.test'), ('commit.gpgsign', 'false'), ('tag.gpgsign', 'false')]:
@@ -103,9 +107,10 @@ class ReleaseTests(unittest.TestCase):
         run('helm', 'package', str(ROOT / 'chart/langfuse-stack'), '-d', str(dist), cwd=self.repo)
         old = self.repo / 'old.yaml'
         old.write_text('apiVersion: v1\nentries:\n  previous:\n    - apiVersion: v2\n      name: previous\n      version: 0.0.1\n      urls: [https://example.test/previous.tgz]\n')
-        run(str(ROOT / 'scripts/build-helm-index.sh'), str(dist), 'https://example.test/v0.1.0', str(old), cwd=self.repo)
+        version = (ROOT / 'VERSION').read_text().strip()
+        run(str(ROOT / 'scripts/build-helm-index.sh'), str(dist), f'https://example.test/v{version}', str(old), cwd=self.repo)
         index = (dist / 'index.yaml').read_text()
-        self.assertIn('https://example.test/v0.1.0/langfuse-stack-0.1.0.tgz', index)
+        self.assertIn(f'https://example.test/v{version}/langfuse-stack-{version}.tgz', index)
         self.assertIn('https://example.test/previous.tgz', index)
 
     def test_release_documentation(self):
