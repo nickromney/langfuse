@@ -117,6 +117,11 @@ class ReleaseTests(unittest.TestCase):
     def test_workflow_contract(self):
         workflow = (ROOT / '.github/workflows/release.yml').read_text()
         for term in ('fetch-depth: 0', 'make lint test check-versions', 'build-release-assets.sh',
-                     'attest-build-provenance', '--generate-notes --verify-tag', 'build-helm-index.sh',
-                     'configure-pages', 'upload-pages-artifact', 'deploy-pages'):
+                     'attest-build-provenance', '--generate-notes --verify-tag'):
             self.assertIn(term, workflow)
+        # The tag run must not deploy Pages: the github-pages environment only accepts main.
+        self.assertNotIn('deploy-pages', workflow)
+        index = (ROOT / '.github/workflows/helm-index.yml').read_text()
+        for term in ('workflow_run', 'workflows: [Release]', 'rebuild-helm-index.sh',
+                     'configure-pages', 'upload-pages-artifact', 'deploy-pages'):
+            self.assertIn(term, index)

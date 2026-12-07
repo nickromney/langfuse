@@ -16,8 +16,7 @@ attests the chart, and publishes these assets with generated release notes:
 the chart archive (`langfuse-stack-X.Y.Z.tgz`) and its `.tgz.sha256`, the image
 list with digests (`-images.txt`), the manifests rendered with the kind overlay
 (`-kind.yaml`), the values schema (`-values.schema.json`) and `SHA256SUMS`.
-`make dist` builds the same files locally. The workflow also updates the classic Helm repository index at
-https://nickromney.github.io/langfuse, retaining previous versions.
+`make dist` builds the same files locally. A second workflow, `.github/workflows/helm-index.yml`, runs on `main` once the release workflow succeeds. It rebuilds the Helm repository index from every published release, checking each archive against its checksum, and deploys it to https://nickromney.github.io/langfuse. It runs from `main` because the `github-pages` environment only accepts deployments from the default branch. It can also be started by hand.
 
 Consumers in release mode use that Helm repository, chart `langfuse-stack` and
 an exact `version`. Record the tag commit and archive digest in a

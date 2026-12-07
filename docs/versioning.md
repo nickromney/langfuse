@@ -13,7 +13,7 @@ Do not edit `VERSION` or the chart `version` by hand. `make release` moves them 
 1. On a clean branch other than `main`, run `make release VERSION=X.Y.Z` (or `make release-dry-run VERSION=X.Y.Z` to preview). It updates `VERSION` and the chart `version`, moves the entries under `## [Unreleased]` in [CHANGELOG.md](../CHANGELOG.md) under a new `## [X.Y.Z] - date` heading, runs `make lint test check-versions` and commits.
 2. Merge that branch to `main`.
 3. On a clean `main`, run `make release-tag VERSION=X.Y.Z` (or `make release-tag-dry-run VERSION=X.Y.Z`). It creates the annotated tag `vX.Y.Z` after checking that `VERSION` and the chart agree. Push the tag yourself with `git push origin vX.Y.Z`.
-4. The tag triggers `.github/workflows/release.yml`. It validates the version, runs the offline checks, builds the release assets with `scripts/build-release-assets.sh` (the same script as `make dist`), attests the build provenance of the archive, creates the GitHub Release with generated notes and updates the Helm repository index at `https://nickromney.github.io/langfuse`, keeping earlier versions.
+4. The tag triggers `.github/workflows/release.yml`. It validates the version, runs the offline checks, builds the release assets with `scripts/build-release-assets.sh` (the same script as `make dist`), attests the build provenance of the archive, creates the GitHub Release with generated notes. When that succeeds, `.github/workflows/helm-index.yml` runs on `main`, rebuilds the Helm repository index at `https://nickromney.github.io/langfuse` from every published release and deploys it to GitHub Pages.
 
 Write release notes into `## [Unreleased]` as you work, so step 1 has something to move.
 
