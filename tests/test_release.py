@@ -1,5 +1,6 @@
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -47,7 +48,9 @@ class ReleaseTests(unittest.TestCase):
         env = dict(os.environ, SKIP_CHECKS='1')
         run(release, '--execute', '0.2.0', cwd=repo, env=env)
         self.assertEqual((repo / 'VERSION').read_text(), '0.2.0\n')
-        self.assertIn('appVersion: "4.89.0"', (repo / 'chart/langfuse-stack/Chart.yaml').read_text())
+        # A chart release leaves the Langfuse version alone.
+        app_version = re.search(r'^appVersion: .*$', (ROOT / 'chart/langfuse-stack/Chart.yaml').read_text(), re.M).group(0)
+        self.assertIn(app_version, (repo / 'chart/langfuse-stack/Chart.yaml').read_text())
         self.assertRegex((repo / 'CHANGELOG.md').read_text(), r'## \[Unreleased\]\n\n## \[0.2.0\] - \d{4}-\d{2}-\d{2}\n\n- New feature')
         self.assertEqual(run('git', 'log', '-1', '--format=%s', cwd=repo).stdout.strip(), 'chore(release): bump version to 0.2.0')
         run(release, '--execute', '0.2.0', cwd=repo, env=env)
