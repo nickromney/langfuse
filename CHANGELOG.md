@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- The Helm repository index is now published by a separate workflow that runs on `main` after a release and rebuilds the index from the published releases. The 0.1.0 release workflow could not deploy to GitHub Pages from a tag.
+- CI no longer runs twice for pull requests or again for tags.
+
 ## [0.1.0] - 2026-12-07
 
 First public version: a Helm chart for a self-hosted Langfuse v4 stack, with a local kind proof and release tooling.

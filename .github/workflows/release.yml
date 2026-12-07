@@ -11,7 +11,6 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-      pages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,33 +34,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --verify-tag
-      - name: Build Helm repository index
-        shell: bash
-        run: |
-          status=$(curl -sSL -o /tmp/langfuse-index.yaml -w '%{http_code}' https://nickromney.github.io/langfuse/index.yaml)
-          if [[ "$status" == 200 ]]; then
-            scripts/build-helm-index.sh dist "https://github.com/nickromney/langfuse/releases/download/$GITHUB_REF_NAME" /tmp/langfuse-index.yaml
-          elif [[ "$status" == 404 ]]; then
-            scripts/build-helm-index.sh dist "https://github.com/nickromney/langfuse/releases/download/$GITHUB_REF_NAME"
-          else
-            echo "Cannot fetch existing index: HTTP $status" >&2
-            exit 1
-          fi
-          mkdir -p pages
-          cp dist/index.yaml pages/index.yaml
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: pages
-  pages:
-    needs: release
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - id: deploy
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
