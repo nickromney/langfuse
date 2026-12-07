@@ -1,5 +1,6 @@
 import itertools
 import pathlib
+import re
 import subprocess
 import unittest
 
@@ -32,9 +33,10 @@ class ChartTests(unittest.TestCase):
         self.assertIn('blob-account-key', azure)
         self.assertNotIn('kubernetes.azure.com/', s3)
         chart = (ROOT / 'chart/langfuse-stack/Chart.yaml').read_text()
-        self.assertIn('appVersion: "4.89.0"', chart)
-        self.assertIn('langfuse/langfuse:4.89.0', s3)
-        self.assertIn('langfuse/langfuse-worker:4.89.0', s3)
+        # Both Langfuse images carry the chart's appVersion as their tag.
+        app_version = re.search(r'^appVersion: "(\d+\.\d+\.\d+)"$', chart, re.M).group(1)
+        self.assertIn(f'langfuse/langfuse:{app_version}@sha256:', s3)
+        self.assertIn(f'langfuse/langfuse-worker:{app_version}@sha256:', s3)
 
     def test_storage_classes(self):
         for overlay, expected in ((None, None), ('kind', None), ('aks', 'managed-csi'), ('eks', 'gp3')):
