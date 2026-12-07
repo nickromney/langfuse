@@ -1,0 +1,19 @@
+objectStorage:
+  mode: azureBlob
+  azureBlob:
+    accountName: example
+clickhouse:
+  storageClassName: managed-csi
+postgres:
+  inCluster:
+    persistence:
+      storageClassName: managed-csi
+redis:
+  persistence:
+    storageClassName: managed-csi
+networkPolicy:
+  flavor: cilium
+# nodeSelector: {example: spot}
+# tolerations: [{key: example, operator: Equal, value: spot, effect: NoSchedule}]
+
+# For external Azure Managed Redis, set redis.mode, redis.host, and redis.port: 10000.

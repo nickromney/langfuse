@@ -1,0 +1,16 @@
+objectStorage:
+  mode: s3
+  s3:
+    endpoint: ""
+    forcePathStyle: false
+clickhouse:
+  storageClassName: gp3
+postgres:
+  inCluster:
+    persistence:
+      storageClassName: gp3
+redis:
+  persistence:
+    storageClassName: gp3
+networkPolicy:
+  flavor: kubernetes

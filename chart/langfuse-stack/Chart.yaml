@@ -1,0 +1,15 @@
+apiVersion: v2
+name: langfuse-stack
+description: Standalone Langfuse stack with configurable dependencies and network policies
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/nickromney/langfuse
+sources:
+  - https://github.com/nickromney/langfuse
+keywords:
+  - langfuse
+  - observability
+annotations:
+  artifacthub.io/license: MIT
+type: application
+version: 0.1.0
+appVersion: "4.89.0"

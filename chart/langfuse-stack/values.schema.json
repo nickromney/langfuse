@@ -1,0 +1,166 @@
+{
+  "type": "object",
+  "properties": {
+    "objectStorage": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "s3",
+            "azureBlob"
+          ]
+        },
+        "inCluster": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": true
+        },
+        "s3": {
+          "type": "object",
+          "properties": {
+            "forcePathStyle": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "postgres": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "inCluster",
+            "external"
+          ]
+        },
+        "inCluster": {
+          "type": "object",
+          "properties": {
+            "persistence": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "redis": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "inCluster",
+            "external"
+          ]
+        },
+        "engine": {
+          "type": "string",
+          "enum": [
+            "redis",
+            "valkey"
+          ]
+        },
+        "tls": {
+          "type": "boolean"
+        },
+        "persistence": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "flavor": {
+          "type": "string",
+          "enum": [
+            "kubernetes",
+            "cilium",
+            "none"
+          ]
+        },
+        "allowedClientNamespaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "egressExceptCidrs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "network": {
+      "type": "object",
+      "properties": {
+        "externalPostgresCidrs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "externalRedisCidrs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "webIngressFromCIDRs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "webTls": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "bootstrap": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true,
+  "$schema": "https://json-schema.org/draft-07/schema#"
+}

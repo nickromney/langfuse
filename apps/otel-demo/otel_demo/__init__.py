@@ -1,0 +1,1 @@
+"""Synthetic OpenTelemetry demonstration."""

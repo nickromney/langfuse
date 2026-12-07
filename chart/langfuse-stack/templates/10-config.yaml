@@ -1,0 +1,61 @@
+{{- range $name, $image := .Values.images }}{{- $checked := include "langfuse.pinned" $image }}{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: langfuse-env
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: config
+data:
+  NEXTAUTH_URL: {{ .Values.publicUrl | quote }}
+  AUTH_DISABLE_SIGNUP: "true"
+  TELEMETRY_ENABLED: "false"
+  LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false"
+  {{- with .Values.llmConnectionWhitelistedHost }}
+  LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST: {{ . | quote }}
+  {{- end }}
+
+  # ClickHouse: single node, so cluster mode off. Migrations need the native
+  # protocol on 9000; queries use HTTP on 8123.
+  CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+  CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+  CLICKHOUSE_USER: {{ .Values.clickhouse.user | quote }}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+
+  REDIS_HOST: {{ include "langfuse.redisHost" . }}
+  REDIS_PORT: {{ include "langfuse.redisPort" . | quote }}
+  REDIS_TLS_ENABLED: {{ and (not (include "langfuse.redisInCluster" .)) .Values.redis.tls | ternary "true" "false" | quote }}
+
+  {{- if eq .Values.objectStorage.mode "azureBlob" }}
+  LANGFUSE_USE_AZURE_BLOB: "true"
+  {{- range $purpose := list "EVENT_UPLOAD" "MEDIA_UPLOAD" }}
+  LANGFUSE_S3_{{ $purpose }}_BUCKET: {{ $.Values.objectStorage.azureBlob.container | quote }}
+  LANGFUSE_S3_{{ $purpose }}_ACCESS_KEY_ID: {{ required "azureBlob.accountName is required" $.Values.objectStorage.azureBlob.accountName | quote }}
+  LANGFUSE_S3_{{ $purpose }}_ENDPOINT: {{ include "langfuse.blobEndpoint" $ | quote }}
+  {{- end }}
+  LANGFUSE_S3_BATCH_EXPORT_ENABLED: "false"
+  {{- else if eq .Values.objectStorage.mode "s3" }}
+  LANGFUSE_USE_AZURE_BLOB: "false"
+  {{- range $purpose := list "EVENT_UPLOAD" "MEDIA_UPLOAD" "BATCH_EXPORT" }}
+  LANGFUSE_S3_{{ $purpose }}_BUCKET: {{ $.Values.objectStorage.s3.bucket | quote }}
+  LANGFUSE_S3_{{ $purpose }}_REGION: {{ $.Values.objectStorage.s3.region | quote }}
+  LANGFUSE_S3_{{ $purpose }}_FORCE_PATH_STYLE: {{ or $.Values.objectStorage.inCluster.enabled $.Values.objectStorage.s3.forcePathStyle | quote }}
+  {{- if include "langfuse.s3Endpoint" $ }}
+  LANGFUSE_S3_{{ $purpose }}_ENDPOINT: {{ include "langfuse.s3Endpoint" $ | quote }}
+  {{- end }}
+  {{- end }}
+  {{- else }}{{ fail "objectStorage.mode must be s3 or azureBlob" }}{{- end }}
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+
+  LANGFUSE_INIT_ORG_ID: {{ .Values.init.orgId | quote }}
+  LANGFUSE_INIT_ORG_NAME: {{ .Values.init.orgName | quote }}
+  LANGFUSE_INIT_PROJECT_ID: {{ .Values.init.projectId | quote }}
+  LANGFUSE_INIT_PROJECT_NAME: {{ .Values.init.projectName | quote }}
+  LANGFUSE_INIT_PROJECT_PUBLIC_KEY: {{ .Values.init.projectPublicKey | quote }}
+  LANGFUSE_INIT_USER_EMAIL: {{ required "init.userEmail is required" .Values.init.userEmail | quote }}
+  LANGFUSE_INIT_USER_NAME: {{ .Values.init.userName | quote }}

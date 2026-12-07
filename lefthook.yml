@@ -1,0 +1,4 @@
+pre-commit:
+  commands:
+    checks:
+      run: make lint test check-versions

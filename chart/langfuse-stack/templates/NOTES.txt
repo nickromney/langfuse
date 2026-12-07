@@ -1,0 +1,5 @@
+Langfuse stack installed: PostgreSQL {{ .Values.postgres.mode }}, Redis {{ .Values.redis.mode }}, object storage {{ .Values.objectStorage.mode }}{{ if .Values.objectStorage.inCluster.enabled }} (in cluster){{ else }} (external){{ end }}, network policy {{ .Values.networkPolicy.flavor }}.
+
+UI: kubectl -n {{ .Release.Namespace }} port-forward svc/langfuse-web 3000:3000
+The chart expects the existing Secret {{ .Values.existingSecret }}.
+Documentation: https://github.com/nickromney/langfuse

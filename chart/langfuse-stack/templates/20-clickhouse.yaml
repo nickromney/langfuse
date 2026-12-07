@@ -1,0 +1,142 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: langfuse-clickhouse
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: clickhouse
+spec:
+  serviceName: langfuse-clickhouse
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: clickhouse
+  template:
+    metadata:
+      annotations:
+        {{- with (omit $.Values.podAnnotations "checksum/config" "checksum/secret" "checksum/certificate" "langfuse-stack/postgres-data") }}{{ toYaml . | nindent 8 }}{{- end }}
+        checksum/config: {{ include "langfuse.configChecksum" (dict "root" $ "template" "/11-clickhouse-config.yaml") }}
+        {{- if .Values.secretChecksums.clickhouse }}
+        checksum/secret: {{ .Values.secretChecksums.clickhouse | quote }}
+        {{- end }}
+      labels:
+        {{- include "langfuse.podLabels" . | nindent 8 }}
+        app.kubernetes.io/component: clickhouse
+    spec:
+      automountServiceAccountToken: false
+      # Termination sends SIGTERM; give merges
+      # time to flush before the kubelet kills the process.
+      terminationGracePeriodSeconds: 60
+      {{- include "langfuse.scheduling" . | nindent 6 }}
+      securityContext:
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: clickhouse
+          image: {{ include "langfuse.pinned" .Values.images.clickhouse }}
+          ports:
+            - name: http
+              containerPort: 8123
+            - name: native
+              containerPort: 9000
+          env:
+            - name: CLICKHOUSE_DB
+              value: default
+            - name: CLICKHOUSE_USER
+              value: {{ .Values.clickhouse.user | quote }}
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: {{ .Values.secretKeys.clickhousePassword }}
+            # Langfuse requires ClickHouse to run in UTC.
+            - name: TZ
+              value: UTC
+          startupProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.clickhouse.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/clickhouse
+            - name: logs
+              mountPath: /var/log/clickhouse-server
+            - name: config
+              mountPath: /etc/clickhouse-server/config.d/low-memory.xml
+              subPath: low-memory.xml
+              readOnly: true
+            - name: config
+              mountPath: /etc/clickhouse-server/users.d/profile.xml
+              subPath: profile.xml
+              readOnly: true
+      volumes:
+        # Logs go to the console; no persistent disk is needed.
+        - name: logs
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: config
+          configMap:
+            name: langfuse-clickhouse-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.clickhouse.storageClassName }}
+        storageClassName: {{ .Values.clickhouse.storageClassName | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.clickhouse.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: langfuse-clickhouse
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: clickhouse
+spec:
+  selector:
+    app.kubernetes.io/name: langfuse
+    app.kubernetes.io/component: clickhouse
+  ports:
+    - name: http
+      port: 8123
+      targetPort: http
+    - name: native
+      port: 9000
+      targetPort: native

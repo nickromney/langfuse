@@ -1,0 +1,108 @@
+{{- if .Values.objectStorage.inCluster.enabled }}
+{{- if ne .Values.objectStorage.mode "s3" }}{{ fail "in-cluster object storage requires s3 mode" }}{{ end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: langfuse-object-store
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: object-store
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: object-store
+  template:
+    metadata:
+      {{- with $.Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "langfuse.podLabels" . | nindent 8 }}
+        app.kubernetes.io/component: object-store
+    spec:
+      automountServiceAccountToken: false
+      {{- include "langfuse.scheduling" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: object-store
+          image: {{ include "langfuse.pinned" .Values.images.objectStore }}
+          args:
+            - mini
+            - -ip.bind=0.0.0.0
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: {{ .Values.secretKeys.s3AccessKeyId }}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: {{ .Values.secretKeys.s3SecretAccessKey }}
+            - name: S3_BUCKET
+              value: {{ .Values.objectStorage.s3.bucket | quote }}
+          ports:
+            - name: s3
+              containerPort: 8333
+          readinessProbe:
+            tcpSocket:
+              port: s3
+            periodSeconds: 5
+          # These resource estimates have not been measured.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: langfuse-object-store
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: object-store
+spec:
+  selector:
+    app.kubernetes.io/name: langfuse
+    app.kubernetes.io/component: object-store
+  ports:
+    - name: s3
+      port: 8333
+      targetPort: s3
+{{- end }}

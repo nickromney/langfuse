@@ -1,0 +1,7 @@
+objectStorage:
+  mode: s3
+  inCluster:
+    enabled: true
+networkPolicy:
+  flavor: kubernetes
+  allowedClientNamespaces: [observability]

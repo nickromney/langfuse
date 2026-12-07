@@ -1,0 +1,242 @@
+{{- if not (has .Values.networkPolicy.flavor (list "kubernetes" "cilium" "none")) }}{{ fail "invalid networkPolicy.flavor" }}{{ end }}
+{{- if eq .Values.networkPolicy.flavor "kubernetes" }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: langfuse-default-deny
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: langfuse-dns
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: langfuse-internal
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: langfuse
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: langfuse-app-external-egress
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [web, worker]
+  policyTypes: [Egress]
+  egress:
+    {{- if or (eq .Values.postgres.mode "external") (eq .Values.redis.mode "external") (not .Values.objectStorage.inCluster.enabled) .Values.llmEgressHosts .Values.llmConnectionWhitelistedHost }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with .Values.networkPolicy.egressExceptCidrs }}
+            except:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+      ports:
+        - port: 443
+          protocol: TCP
+        {{- if eq .Values.postgres.mode "external" }}
+        - port: {{ .Values.postgres.port }}
+          protocol: TCP
+        {{- end }}
+        {{- if eq .Values.redis.mode "external" }}
+        - port: {{ .Values.redis.port }}
+          protocol: TCP
+        {{- end }}
+        {{- if or .Values.llmEgressHosts .Values.llmConnectionWhitelistedHost }}
+        - port: {{ .Values.llmEgressPort }}
+          protocol: TCP
+        {{- end }}
+        {{- if and (not .Values.objectStorage.inCluster.enabled) (eq .Values.objectStorage.mode "s3") .Values.objectStorage.s3.endpoint }}
+        - port: {{ include "langfuse.s3Port" . }}
+          protocol: TCP
+        {{- end }}
+        {{- if and (not .Values.objectStorage.inCluster.enabled) (eq .Values.objectStorage.mode "azureBlob") }}
+        - port: {{ include "langfuse.blobPort" . }}
+          protocol: TCP
+        {{- end }}
+    {{- end }}
+    {{- if eq .Values.postgres.mode "external" }}
+    {{- range .Values.network.externalPostgresCidrs }}
+    - to: [{ipBlock: {cidr: {{ . | quote }}}}]
+      ports: [{port: {{ $.Values.postgres.port }}, protocol: TCP}]
+    {{- end }}
+    {{- end }}
+    {{- if eq .Values.redis.mode "external" }}
+    {{- range .Values.network.externalRedisCidrs }}
+    - to: [{ipBlock: {cidr: {{ . | quote }}}}]
+      ports: [{port: {{ $.Values.redis.port }}, protocol: TCP}]
+    {{- end }}
+    {{- end }}
+{{- $targets := list
+  (dict "component" "web" "sources" (list "bootstrap" "web-tls") "ports" (list 3000))
+  (dict "component" "clickhouse" "sources" (list "web" "worker") "ports" (list 8123 9000))
+  (dict "component" "postgres" "sources" (list "web" "worker") "ports" (list 5432))
+  (dict "component" "redis" "sources" (list "web" "worker") "ports" (list 6379))
+  (dict "component" "object-store" "sources" (list "web" "worker") "ports" (list 8333)) }}
+{{- range $target := $targets }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: langfuse-allow-{{ $target.component }}
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: {{ $target.component }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: langfuse
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values:
+                  {{- toYaml $target.sources | nindent 18 }}
+      ports:
+        {{- range $target.ports }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: langfuse-client-web-ingress
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: web
+  policyTypes: [Ingress]
+  {{- with .Values.networkPolicy.allowedClientNamespaces }}
+  ingress:
+    - from:
+        {{- range . }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+        {{- end }}
+      ports: [{port: 3000, protocol: TCP}]
+  {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: langfuse-client-ingress
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: {{ ternary "web-tls" "web" .Values.webTls.enabled }}
+  policyTypes:
+    - Ingress
+  {{- if or .Values.networkPolicy.allowedClientNamespaces .Values.network.webIngressFromCIDRs }}
+  ingress:
+    - from:
+        {{- range .Values.networkPolicy.allowedClientNamespaces }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+        {{- end }}
+        {{- range .Values.network.webIngressFromCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - port: {{ ternary 8443 3000 .Values.webTls.enabled }}
+          protocol: TCP
+  {{- end }}
+{{- end }}

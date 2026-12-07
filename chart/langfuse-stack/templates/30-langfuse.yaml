@@ -1,0 +1,151 @@
+{{- /*
+Web and worker share one shape: same dependency wait, environment and
+hardening. They differ in image, port, health path, runtime UID and the
+web-only auth and headless-init variables.
+UIDs are the ones used with the v3 images (web 65532,
+worker 1001/65533); re-check them against v4 on first boot.
+*/ -}}
+{{- $k := .Values.secretKeys -}}
+{{- $components := list
+  (dict "name" "web" "image" .Values.images.web "port" 3000 "health" "/api/public/health" "uid" 65532 "gid" 65532 "values" .Values.web)
+  (dict "name" "worker" "image" .Values.images.worker "port" 3030 "health" "/api/health" "uid" 1001 "gid" 65533 "values" .Values.worker)
+-}}
+{{- range $c := $components }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: langfuse-{{ $c.name }}
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $c.name }}
+spec:
+  replicas: 1
+  # Stop the old pod before starting the new one. A B2s app node has no room
+  # for a second web or worker pod during a rollout, and the surge pod then
+  # holds the memory that ClickHouse needs to reschedule. The worker also
+  # waits for the database, not for the web pod, so overlap gains nothing.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: {{ $c.name }}
+  template:
+    metadata:
+      annotations:
+        {{- with (omit $.Values.podAnnotations "checksum/config" "checksum/secret" "checksum/certificate" "langfuse-stack/postgres-data") }}{{ toYaml . | nindent 8 }}{{- end }}
+        checksum/config: {{ include "langfuse.configChecksum" (dict "root" $ "template" "/10-config.yaml") }}
+        {{- if eq $.Values.postgres.mode "inCluster" }}
+        {{- /* Restart both apps so headless init seeds a replacement database. */}}
+        langfuse-stack/postgres-data: {{ ternary "claim" "emptyDir" $.Values.postgres.inCluster.persistence.enabled | quote }}
+        {{- end }}
+        {{- if $.Values.secretChecksums.app }}
+        checksum/secret: {{ $.Values.secretChecksums.app | quote }}
+        {{- end }}
+      labels:
+        {{- include "langfuse.podLabels" $ | nindent 8 }}
+        app.kubernetes.io/component: {{ $c.name }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "langfuse.scheduling" $ | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $c.uid }}
+        runAsGroup: {{ $c.gid }}
+        fsGroup: {{ $c.gid }}
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        {{- include "langfuse.waitForDependencies" $ | nindent 8 }}
+        {{- if eq $c.name "worker" }}
+        {{- include "langfuse.waitForMigrations" $ | nindent 8 }}
+        {{- end }}
+      containers:
+        - name: {{ $c.name }}
+          image: {{ include "langfuse.pinned" $c.image }}
+          ports:
+            - name: http
+              containerPort: {{ $c.port }}
+          envFrom:
+            - configMapRef:
+                name: langfuse-env
+          env:
+            {{- include "langfuse.appEnv" $ | nindent 12 }}
+            - name: NODE_OPTIONS
+              value: --max-old-space-size={{ $c.values.nodeMaxOldSpaceMb }}
+            {{- if eq $c.name "web" }}
+            # Next.js standalone binds to $HOSTNAME, which Kubernetes sets to
+            # the pod name, so web listened only on the pod IP: probes and
+            # the Service worked, but kubectl port-forward (which dials
+            # localhost in the pod) was refused. Seen on the kind proof.
+            - name: HOSTNAME
+              value: "0.0.0.0"
+            {{- include "langfuse.secretEnv" (dict "root" $ "name" "NEXTAUTH_SECRET" "key" $k.nextauthSecret) | nindent 12 }}
+            {{- include "langfuse.secretEnv" (dict "root" $ "name" "LANGFUSE_INIT_USER_PASSWORD" "key" $k.initUserPassword) | nindent 12 }}
+            {{- include "langfuse.secretEnv" (dict "root" $ "name" "LANGFUSE_INIT_PROJECT_SECRET_KEY" "key" $k.initProjectSecretKey) | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: {{ $c.health }}
+              port: http
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            httpGet:
+              path: {{ $c.health }}
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: {{ $c.health }}
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml $c.values.resources | nindent 12 }}
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: langfuse-{{ $c.name }}
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $c.name }}
+spec:
+  selector:
+    app.kubernetes.io/name: langfuse
+    app.kubernetes.io/component: {{ $c.name }}
+  ports:
+    - name: http
+      appProtocol: http
+      port: {{ $c.port }}
+      targetPort: http
+{{- end }}

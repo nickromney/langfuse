@@ -1,0 +1,46 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: langfuse-clickhouse-config
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: clickhouse
+data:
+  # Server-level caps. ClickHouse otherwise sizes itself against the node's RAM.
+  low-memory.xml: |
+    <clickhouse>
+      <max_server_memory_usage>{{ int64 .Values.clickhouse.maxServerMemoryBytes }}</max_server_memory_usage>
+      <mark_cache_size>268435456</mark_cache_size>
+      <index_mark_cache_size>67108864</index_mark_cache_size>
+      <uncompressed_cache_size>16777216</uncompressed_cache_size>
+      <concurrent_threads_soft_limit_num>{{ .Values.clickhouse.maxThreads }}</concurrent_threads_soft_limit_num>
+      <logger>
+        <level>warning</level>
+        <console>true</console>
+      </logger>
+      <!-- System log tables cost memory, CPU and disk; Langfuse does not read them. -->
+      <query_thread_log remove="1"/>
+      <query_metric_log remove="1"/>
+      <metric_log remove="1"/>
+      <asynchronous_metric_log remove="1"/>
+      <trace_log remove="1"/>
+      <text_log remove="1"/>
+      <processors_profile_log remove="1"/>
+      <part_log remove="1"/>
+      <latency_log remove="1"/>
+      <error_log remove="1"/>
+    </clickhouse>
+  # Per-query caps for the default profile, which CLICKHOUSE_USER inherits.
+  profile.xml: |
+    <clickhouse>
+      <profiles>
+        <default>
+          <max_memory_usage>{{ int64 .Values.clickhouse.maxQueryMemoryBytes }}</max_memory_usage>
+          <max_threads>{{ .Values.clickhouse.maxThreads }}</max_threads>
+        </default>
+      </profiles>
+    </clickhouse>

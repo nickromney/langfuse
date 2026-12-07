@@ -1,0 +1,451 @@
+{{- /*
+Default-deny plus explicit allows.
+Every flow needs DNS egress to kube-dns as well as the service rule
+(platform lesson: without it, failures look like dependency timeouts).
+*/ -}}
+{{- define "langfuse.dnsEgress" -}}
+- toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: kube-dns
+  toPorts:
+    - ports:
+        - port: "53"
+          protocol: ANY
+      rules:
+        dns:
+          - matchPattern: "*"
+{{- end -}}
+{{- if eq .Values.networkPolicy.flavor "cilium" }}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-default-deny
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector: {}
+  # A non-empty rule section selects both directions without granting a peer.
+  ingress:
+    - {}
+  egress:
+    - {}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-web
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: web
+  ingress:
+    # Smoke hook, and the node itself for kubelet probes and port-forward.
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: langfuse
+            app.kubernetes.io/component: bootstrap
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+    {{- range .Values.networkPolicy.allowedClientNamespaces }}
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ . | quote }}
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+    {{- end }}
+    {{- with .Values.network.webIngressFromEndpoints }}
+    - fromEndpoints:
+        {{- toYaml . | nindent 8 }}
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+    {{- end }}
+    {{- if .Values.webTls.enabled }}
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: langfuse
+            app.kubernetes.io/component: web-tls
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+    {{- else }}
+    {{- with .Values.network.webIngressFromCIDRs }}
+    # A gateway outside the cluster (an API gateway outside the cluster) reaching langfuse-web
+    # through an internal load balancer that keeps the client address.
+    - fromCIDR:
+        {{- toYaml . | nindent 8 }}
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+    {{- end }}
+    {{- end }}
+{{- if .Values.webTls.enabled }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-web-tls
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: web-tls
+  ingress:
+    {{- range .Values.networkPolicy.allowedClientNamespaces }}
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ . | quote }}
+      toPorts:
+        - ports: [{port: "8443", protocol: TCP}]
+    {{- end }}
+    {{- with .Values.network.webIngressFromEndpoints }}
+    - fromEndpoints:
+        {{- toYaml . | nindent 8 }}
+      toPorts:
+        - ports: [{port: "8443", protocol: TCP}]
+    {{- end }}
+    # The node itself, for kubelet probes.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8443"
+              protocol: TCP
+    {{- with .Values.network.webIngressFromCIDRs }}
+    # The gateway outside the cluster (an API gateway outside the cluster), through an internal
+    # load balancer that keeps the client address.
+    - fromCIDR:
+        {{- toYaml . | nindent 8 }}
+      toPorts:
+        - ports:
+            - port: "8443"
+              protocol: TCP
+    {{- end }}
+  egress:
+    {{- include "langfuse.dnsEgress" . | nindent 4 }}
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: langfuse
+            app.kubernetes.io/component: web
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+{{- end }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-app-egress
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: ["web", "worker"]
+  egress:
+    {{- include "langfuse.dnsEgress" . | nindent 4 }}
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: langfuse
+            app.kubernetes.io/component: clickhouse
+      toPorts:
+        - ports:
+            - port: "8123"
+              protocol: TCP
+            - port: "9000"
+              protocol: TCP
+    {{- if include "langfuse.redisInCluster" . }}
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: langfuse
+            app.kubernetes.io/component: redis
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+    {{- else }}
+    # Azure Managed Redis on its public endpoint, TLS with an access key.
+    - toFQDNs:
+        - matchName: {{ include "langfuse.redisHost" . | quote }}
+      toPorts:
+        - ports:
+            - port: {{ include "langfuse.redisPort" . | quote }}
+              protocol: TCP
+    {{- end }}
+    {{- if include "langfuse.postgresInCluster" . }}
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: langfuse
+            app.kubernetes.io/component: postgres
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    {{- else }}
+    # PostgreSQL flexible server through its private endpoint.
+    {{- if not .Values.network.externalPostgresCidrs }}
+    {{- fail "network.externalPostgresCidrs is required when postgres.mode is external" }}
+    {{- end }}
+    - toCIDR:
+        {{- toYaml .Values.network.externalPostgresCidrs | nindent 8 }}
+      toPorts:
+        - ports:
+            - port: {{ .Values.postgres.port | quote }}
+              protocol: TCP
+    {{- end }}
+    {{- if .Values.objectStorage.inCluster.enabled }}
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/component: object-store}
+      toPorts:
+        - ports: [{port: "8333", protocol: TCP}]
+    {{- else if eq .Values.objectStorage.mode "azureBlob" }}
+    - toFQDNs:
+        - matchName: {{ include "langfuse.blobHost" . | quote }}
+      toPorts:
+        - ports: [{port: {{ include "langfuse.blobPort" . | quote }}, protocol: TCP}]
+    {{- else if .Values.objectStorage.s3.endpoint }}
+    {{- $url := urlParse .Values.objectStorage.s3.endpoint }}
+    {{- $parts := splitList ":" $url.host }}
+    - toFQDNs:
+        - matchName: {{ first $parts | quote }}
+      toPorts:
+        - ports: [{port: {{ include "langfuse.s3Port" . | quote }}, protocol: TCP}]
+    {{- else }}
+    - toFQDNs:
+        - matchPattern: "*.amazonaws.com"
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    {{- end }}
+    {{- with include "langfuse.llmEgressHosts" . | fromJsonArray }}
+    # LLM connections: playground from web, LLM-as-a-judge from worker.
+    - toFQDNs:
+        {{- range . }}
+        - matchName: {{ . | quote }}
+        {{- end }}
+      toPorts:
+        - ports:
+            - port: {{ $.Values.llmEgressPort | quote }}
+              protocol: TCP
+    {{- end }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-clickhouse
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: clickhouse
+  ingress:
+    - fromEndpoints:
+        - matchExpressions:
+            - key: app.kubernetes.io/component
+              operator: In
+              values: ["web", "worker"]
+      toPorts:
+        - ports:
+            - port: "8123"
+              protocol: TCP
+            - port: "9000"
+              protocol: TCP
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8123"
+              protocol: TCP
+{{- if include "langfuse.redisInCluster" . }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-redis
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: redis
+  ingress:
+    - fromEndpoints:
+        - matchExpressions:
+            - key: app.kubernetes.io/component
+              operator: In
+              values: ["web", "worker"]
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+{{- end }}
+{{- if include "langfuse.postgresInCluster" . }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-postgres
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: postgres
+  ingress:
+    - fromEndpoints:
+        - matchExpressions:
+            - key: app.kubernetes.io/component
+              operator: In
+              values: ["web", "worker"]
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+{{- end }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-worker
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: worker
+  ingress:
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "3030"
+              protocol: TCP
+{{- if .Values.bootstrap.enabled }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-bootstrap
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: bootstrap
+  egress:
+    {{- include "langfuse.dnsEgress" . | nindent 4 }}
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: langfuse
+            app.kubernetes.io/component: web
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+{{- end }}
+
+{{- if .Values.objectStorage.inCluster.enabled }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-object-store
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/component: object-store
+  ingress:
+    - fromEndpoints:
+        - matchExpressions:
+            - key: app.kubernetes.io/component
+              operator: In
+              values: [web, worker]
+      toPorts:
+        - ports:
+            - port: "8333"
+              protocol: TCP
+{{- end }}
+{{- end }}

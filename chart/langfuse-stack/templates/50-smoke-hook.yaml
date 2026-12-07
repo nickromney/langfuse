@@ -1,0 +1,121 @@
+{{- if .Values.bootstrap.enabled }}
+{{- /*
+Langfuse v4 runs in events_only mode: the legacy /api/public/ingestion
+endpoint accepts but discards events, and /api/public/traces/{id} returns
+404. The smoke therefore sends one OTLP/HTTP JSON span to
+/api/public/otel/v1/traces and reads it back through
+/api/public/v2/observations, which proves web -> Blob -> Redis queue ->
+worker -> ClickHouse -> query. Both behaviours were seen on the kind proof.
+*/ -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: langfuse-smoke
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: smoke
+  annotations:
+    {{- with (omit .Values.commonAnnotations "helm.sh/hook" "helm.sh/hook-weight" "helm.sh/hook-delete-policy") }}{{ toYaml . | nindent 4 }}{{- end }}
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      {{- with $.Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "langfuse.podLabels" . | nindent 8 }}
+        app.kubernetes.io/component: bootstrap
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      {{- include "langfuse.scheduling" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: smoke
+          image: {{ include "langfuse.pinned" .Values.images.smoke }}
+          env:
+            - name: LANGFUSE_URL
+              value: http://langfuse-web:3000
+            - name: RELEASE_REVISION
+              value: {{ .Release.Revision | quote }}
+            - name: LANGFUSE_PUBLIC_KEY
+              valueFrom:
+                configMapKeyRef:
+                  name: langfuse-env
+                  key: LANGFUSE_INIT_PROJECT_PUBLIC_KEY
+            - name: LANGFUSE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: {{ .Values.secretKeys.initProjectSecretKey }}
+          command:
+            - sh
+            - -ec
+            - |
+              auth="${LANGFUSE_PUBLIC_KEY}:${LANGFUSE_SECRET_KEY}"
+
+              echo "waiting for ${LANGFUSE_URL}/api/public/health"
+              for attempt in $(seq 1 60); do
+                curl -fsS --max-time 5 "${LANGFUSE_URL}/api/public/health" >/dev/null && break
+                [ "${attempt}" -eq 60 ] && { echo "Langfuse did not become healthy" >&2; exit 1; }
+                sleep 5
+              done
+
+              # OTLP ids are hex: 32 characters for the trace, 16 for the span.
+              # Seconds plus revision keep reruns distinct without openssl.
+              seconds="$(date -u +%s)"
+              trace_id="$(printf '%016x%016x' "${seconds}" "${RELEASE_REVISION}")"
+              span_id="$(printf '%016x' "${seconds}")"
+              start_ns="${seconds}000000000"
+              end_ns="${seconds}500000000"
+              cat >/tmp/span.json <<EOF
+              {"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"langfuse-stack-chart"}}]},"scopeSpans":[{"scope":{"name":"langfuse-stack-smoke"},"spans":[{"traceId":"${trace_id}","spanId":"${span_id}","name":"langfuse-stack.smoke","kind":1,"startTimeUnixNano":"${start_ns}","endTimeUnixNano":"${end_ns}","attributes":[{"key":"langfuse.trace.name","value":{"stringValue":"langfuse-stack.smoke"}},{"key":"langfuse.trace.input","value":{"stringValue":"helm revision ${RELEASE_REVISION}"}}]}]}]}]}
+              EOF
+
+              echo "posting OTLP span for trace ${trace_id}"
+              curl -fsS -u "${auth}" -H "content-type: application/json" \
+                --data @/tmp/span.json "${LANGFUSE_URL}/api/public/otel/v1/traces" >/dev/null
+
+              echo "reading trace ${trace_id} back"
+              for attempt in $(seq 1 60); do
+                if curl -fsS -u "${auth}" --max-time 5 \
+                  "${LANGFUSE_URL}/api/public/v2/observations?traceId=${trace_id}&limit=1" \
+                  | grep -q "\"traceId\":\"${trace_id}\""; then
+                  echo "smoke trace ${trace_id} is queryable"
+                  exit 0
+                fi
+                sleep 5
+              done
+              echo "span was accepted but never became queryable" >&2
+              exit 1
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+{{- end }}

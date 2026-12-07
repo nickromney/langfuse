@@ -1,0 +1,41 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [docs/versioning.md](docs/versioning.md).
+
+## [Unreleased]
+
+First public version: a Helm chart for a self-hosted Langfuse v4 stack, with a local kind proof and release tooling.
+
+### Added
+
+- Helm chart `chart/langfuse-stack` (version 0.1.0, appVersion 4.89.0). It runs Langfuse web and worker, ClickHouse, PostgreSQL, Redis or Valkey, and S3-compatible object storage, with no subcharts. The chart creates no Secret; it reads the Secret named by `existingSecret` (default `langfuse-runtime`), with key names under `secretKeys`.
+- Image pinning. Every image is pinned by exact tag and sha256 digest in the chart values, the OpenTelemetry collector manifest, the kind node image and the demo app base image. The chart refuses to render an image without both.
+- Values switches, checked by `values.schema.json`:
+  - `objectStorage.mode` (`s3` or `azureBlob`) and an in-cluster SeaweedFS store (`objectStorage.inCluster.enabled`) that creates its own bucket and endpoint;
+  - `postgres.mode` and `redis.mode` (`inCluster` or `external`), and `redis.engine` (`redis` or `valkey`);
+  - `networkPolicy.flavor` (`kubernetes`, `cilium` or `none`), `networkPolicy.allowedClientNamespaces` and `networkPolicy.egressExceptCidrs`;
+  - `network.externalPostgresCidrs`, `network.externalRedisCidrs`, `network.webIngressFromCIDRs` and `network.webIngressFromEndpoints`;
+  - `llmConnectionWhitelistedHost`, `llmEgressHosts` and `llmEgressPort`;
+  - `webTls.enabled`, an optional TLS proxy on port 8443 with its own Service, for a gateway outside the cluster;
+  - `bootstrap.enabled`, an optional post-install and post-upgrade hook that sends one OTLP span and reads it back;
+  - persistence for in-cluster PostgreSQL and Redis, and `*.storageClassName`, omitted from claims when empty so the cluster default applies.
+- Network policy in two flavours. Both default-deny, allow DNS over TCP and UDP, allow only the traffic the stack needs, and let allowed client namespaces reach web on port 3000. The `kubernetes` flavour limits internet egress to web and worker and excludes private ranges. The `cilium` flavour matches external services by hostname.
+- Reliability defaults: the worker waits for web's database migrations, web and worker wait for their dependencies, pod templates carry no chart-version label so an upgrade does not restart every pod, web and worker roll out without surge, web binds to all interfaces, ClickHouse has hard memory caps, and Redis and Valkey run with `noeviction`.
+- Overlays: `deploy/kind/values.yaml` (tested), and `deploy/aks/values.yaml` and `deploy/eks/values.yaml` (examples that render, not installed from this repo).
+- A kind proof run by `make e2e`: a one-node kind cluster pinned by digest, metrics-server, an OpenTelemetry collector and a synthetic demo app that sends a trace over OTLP. Every script refuses to act unless the kube context's API server is on loopback and kind lists the cluster.
+- `scripts/verify.sh`, which runs 13 checks: namespaces enforce restricted Pod Security; pods ready; OTLP ingestion and read-back; demo trace read-back; ClickHouse contains the span; object store events increased; connectivity of a probe pod in the `default` and `observability` namespaces (positive controls); protected services blocked from each of those namespaces; an allowed client reaching web; an upgrade that preserves pods; and pod memory within limits. On 2026-12-07 on kind v0.33.0 (Kubernetes 1.36.4), from an empty cluster, all 13 passed and none was skipped (301 s for `make e2e`). It writes `summary.json` beside the other evidence and keeps `.evidence/latest` pointing at the newest run.
+- Restricted Pod Security. Every pod the chart renders meets the restricted profile, including the in-cluster SeaweedFS store (uid 1000, read-only root filesystem, writable `emptyDir` volumes at `/data` and `/tmp`). The kind proof enforces it on the `langfuse`, `observability` and `demo` namespaces.
+- Standard labels on every object, with `commonLabels`, `commonAnnotations`, `podLabels` and `podAnnotations` for consumers. The chart README documents the Secret keys, ports, labels and network flows.
+- Chart metadata: a `kubeVersion` constraint, `home`, `sources`, a licence annotation, `NOTES.txt` and a packaged chart README.
+- Release tooling: `VERSION` as the version of record, `make release` and `make release-tag`, `make dist`, and a tag-triggered workflow that packages `langfuse-stack-X.Y.Z.tgz` with a SHA-256 file, an image list, the kind manifests, the values schema, `SHA256SUMS` and a build-provenance attestation, creates a GitHub Release and publishes a classic Helm repository index on GitHub Pages at `https://nickromney.github.io/langfuse`, and `bin/pin.sh` for consumer lock files. See [RELEASING.md](RELEASING.md).
+- Offline checks: `make lint`, `make test` (chart rendering for every overlay, engine, PostgreSQL mode and policy flavour, the schema, the scripts, the release tooling, and the README image pins) and `make check-versions`.
+- Tool pins in `mise.toml`, a Renovate configuration for image tags and digests and the metrics-server chart, and CI actions pinned to commit SHAs.
+- Documentation: lessons learned, AKS notes, an untested EKS plan, the versioning policy and a guide to consuming the chart from another repository.
+
+### Known limitations
+
+- Only kind is proven by this repo, and only with the default Redis engine under the 13 checks. Valkey passed an earlier 7-check version of the proof. Persistence, the TLS proxy, the smoke hook, the Cilium flavour, external PostgreSQL and Redis, Azure Blob storage, AKS and EKS are not covered by a live run. A chart of the same shape ran on AKS before this repository existed; this repository has not deployed to AKS. The AKS and EKS overlays have only been rendered.
+- The `kubernetes` network policy flavour cannot match by hostname. When a dependency is external, object storage is not the in-cluster store, or LLM hosts are set, it allows web and worker to reach any non-excluded address on TCP 443 and the configured ports.
+- The in-cluster PostgreSQL, Redis and object store are single pods with no replication. The object store keeps its data on an `emptyDir`. ClickHouse runs as a single StatefulSet with no Keeper.
+- The EKS example uses static S3 keys from the Secret. Workload identity is a follow-up.
+- The Helm repository URL does not resolve until the first release is published.
