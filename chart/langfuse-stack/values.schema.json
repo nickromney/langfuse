@@ -159,6 +159,15 @@
         }
       },
       "additionalProperties": true
+    },
+    "init": {
+      "type": "object",
+      "properties": {
+        "syncUserPassword": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
     }
   },
   "additionalProperties": true,

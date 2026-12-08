@@ -360,7 +360,7 @@ spec:
         - matchExpressions:
             - key: app.kubernetes.io/component
               operator: In
-              values: ["web", "worker"]
+              values: ["web", "worker"{{ if .Values.init.syncUserPassword }}, "user-password"{{ end }}]
       toPorts:
         - ports:
             - port: "5432"
@@ -390,6 +390,44 @@ spec:
         - ports:
             - port: "3030"
               protocol: TCP
+{{- if .Values.init.syncUserPassword }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-user-password
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: user-password
+  egress:
+    {{- include "langfuse.dnsEgress" . | nindent 4 }}
+    {{- if include "langfuse.postgresInCluster" . }}
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: langfuse
+            app.kubernetes.io/component: postgres
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    {{- else }}
+    - toCIDR:
+        {{- toYaml .Values.network.externalPostgresCidrs | nindent 8 }}
+      toPorts:
+        - ports:
+            - port: {{ .Values.postgres.port | quote }}
+              protocol: TCP
+    {{- end }}
+{{- end }}
 {{- if .Values.bootstrap.enabled }}
 ---
 apiVersion: cilium.io/v2

@@ -108,6 +108,11 @@ init:
   projectPublicKey: pk-lf-demo
   userEmail: admin@example.test
   userName: Demo Admin
+  # Langfuse sets this user's password only when it creates the user. Turn this
+  # on to set it from secretKeys.initUserPassword after every install and
+  # upgrade instead: change the Secret, then run `helm upgrade`. A change ends
+  # the user's open sessions. The Secret wins over a password set in Langfuse.
+  syncUserPassword: false
 
 # Hostname Langfuse's LLM-connection API may call (it blocks internal hosts
 # otherwise). Empty disables the setting.

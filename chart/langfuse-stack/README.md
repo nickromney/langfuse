@@ -22,7 +22,7 @@ Create `existingSecret` in the release namespace. The names below are the defaul
 | `blob-account-key` | Azure Blob | Storage account key |
 | `s3-access-key-id` | S3 | Access key ID |
 | `s3-secret-access-key` | S3 | Secret access key |
-| `init-user-password` | Always | Initial user password |
+| `init-user-password` | Always | First user's password, at least 8 characters. Read once, when the user is created, unless `init.syncUserPassword` is on; then it is applied on every install and upgrade, and must be at most 72 bytes |
 | `init-project-secret-key` | Always | Initial project secret key |
 
 ## Values and services
@@ -55,7 +55,7 @@ The Kubernetes flavour installs namespace default deny, DNS egress, unrestricted
 | kubelet/host | worker health | 3030 TCP |
 | kubelet/host | ClickHouse health, Redis health | 8123, 6379 TCP |
 | web and worker | ClickHouse | 8123 and 9000 TCP |
-| web and worker | PostgreSQL | 5432 TCP in cluster, configured port externally |
+| web, worker and the `init.syncUserPassword` Job | PostgreSQL | 5432 TCP in cluster, configured port externally |
 | web and worker | Redis or Valkey | 6379 TCP in cluster, configured port externally |
 | web and worker | S3 or Azure Blob | 8333 TCP in cluster, endpoint port externally (usually 443) |
 | web and worker | Configured LLM hosts | `llmEgressPort` TCP |
