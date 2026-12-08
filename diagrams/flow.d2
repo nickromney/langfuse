@@ -1,0 +1,33 @@
+# What the README diagram shows. Draw it with `make diagrams`.
+grid-rows: 1
+horizontal-gap: 60
+
+callers: Callers {
+  class: group
+  grid-columns: 1
+  vertical-gap: 90
+  collector: OpenTelemetry\ncollector {class: caller}
+  app: Demo app {class: caller}
+}
+chart: The Helm chart {
+  class: group
+  grid-rows: 2
+  grid-columns: 3
+  vertical-gap: 90
+  horizontal-gap: 70
+  web: Langfuse\nweb {class: gateway}
+  redis: Redis\nor Valkey {class: trace}
+  worker: Langfuse\nworker {class: gateway}
+  postgres: PostgreSQL {class: model}
+  objects: Object\nstorage {class: trace}
+  clickhouse: ClickHouse {class: trace}
+}
+
+callers.app -> callers.collector: Trace {class: trace-flow}
+callers.collector -> chart.web {class: trace-flow}
+chart.web -> chart.postgres: Settings {class: model-flow}
+chart.web -> chart.redis {class: trace-flow}
+chart.redis -> chart.worker {class: trace-flow}
+chart.web -> chart.objects: Trace {class: trace-flow}
+chart.objects -> chart.worker {class: trace-flow}
+chart.worker -> chart.clickhouse {class: trace-flow}

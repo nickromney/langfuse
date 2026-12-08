@@ -1,41 +1,70 @@
-.PHONY: help up install demo verify down e2e lint test check-versions
-help:
-	@printf '%s\n' \
-	  'up             Create the kind cluster' \
-	  'install        Install the chart and collector' \
-	  'demo           Run the demo application' \
-	  'verify         Verify the running stack' \
-	  'down           Delete the kind cluster' \
-	  'e2e            Run the full live proof' \
-	  'lint           Run shell, YAML, and Helm lint' \
-	  'test           Run offline chart tests' \
-	  'check-versions Check pinned image versions' \
-	  'help           Show this help'
-up demo verify down:
-	@./scripts/$@.sh
-install:
+.DEFAULT_GOAL := help
+# Goals given together run in order, even under make -j.
+.NOTPARALLEL:
+
+# `make help` is generated from the ## comments.
+.PHONY: check-versions demo diagrams dist down e2e help install lint prereqs release release-dry-run release-tag release-tag-dry-run test up verify
+
+check-versions: ## Check the pinned versions
+	@./scripts/check-versions.sh
+
+demo: ## Build, load and run the demo app
+	@./scripts/demo.sh
+
+diagrams: ## Draw the README diagram (needs D2)
+	@set -e; for theme in light dark; do \
+	  d2 --layout elk --pad 10 diagrams/$$theme.d2 diagrams/$$theme.svg; \
+	done
+
+dist: ## Build the release files into dist/
+	@./scripts/build-release-assets.sh "$(if $(VERSION),$(VERSION),$(shell cat VERSION))" dist
+
+down: ## Delete the cluster
+	@./scripts/down.sh
+
+e2e: prereqs up install demo verify ## Run prereqs, up, install, demo and verify
+
+help: ## Show this help
+	@echo 'Run Langfuse on Kubernetes, and prove it on a local kind cluster.'
+	@echo
+	@echo 'New here? Run make prereqs, then make e2e.'
+	@echo
+	@echo 'Targets:'
+	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | \
+	  awk -F ':.*## ' '{ printf "  make %-19s  %s\n", $$1, $$2 }' | LC_ALL=C sort
+
+install: ## Create the Secrets, then install or update the stack
 	@./scripts/create-secret.sh
 	@./scripts/install.sh
-e2e: up install demo verify
-lint:
+
+lint: ## Lint the scripts, YAML and chart (needs shellcheck and yamllint)
 	@shellcheck scripts/*.sh bin/*.sh
 	@yamllint -c .yamllint.yaml deploy kind .github
 	@helm lint chart/langfuse-stack -f deploy/kind/values.yaml
-test:
-	@python3 -m unittest discover -s tests -v
-check-versions:
-	@./scripts/check-versions.sh
 
-.PHONY: release release-dry-run release-tag release-tag-dry-run
-release:
+prereqs: ## Check that the tools you need are installed
+	@./scripts/prereqs.sh
+
+release: ## Prepare and commit a release on a branch (needs VERSION=X.Y.Z)
 	@./scripts/release.sh --execute "$(VERSION)"
-release-dry-run:
+
+release-dry-run: ## Preview make release (needs VERSION=X.Y.Z)
 	@./scripts/release.sh --dry-run "$(VERSION)"
-release-tag:
+
+release-tag: ## Tag a release on main (needs VERSION=X.Y.Z)
 	@./scripts/release_tag.sh --execute "$(VERSION)"
-release-tag-dry-run:
+
+release-tag-dry-run: ## Preview make release-tag (needs VERSION=X.Y.Z)
 	@./scripts/release_tag.sh --dry-run "$(VERSION)"
 
-.PHONY: dist
-dist:
-	@./scripts/build-release-assets.sh "$(if $(VERSION),$(VERSION),$(shell cat VERSION))" dist
+test: ## Run the offline tests (needs no cluster)
+	@python3 -m unittest discover -s tests -v
+
+up: ## Create the cluster
+	@./scripts/up.sh
+
+verify: ## Check the running stack
+	@./scripts/verify.sh
+
+.DEFAULT:
+	@echo "Unknown target '$@'. Run 'make help' to list them." >&2; exit 2
