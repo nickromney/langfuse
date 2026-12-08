@@ -18,6 +18,7 @@ record() {
 # shellcheck disable=SC2329
 cleanup() {
   [[ -z "${pf_pid:-}" ]] || kill "$pf_pid" 2>/dev/null
+  [[ -z "${login_tmp:-}" ]] || rm -rf "$login_tmp"
 }
 trap cleanup EXIT
 secret() {
@@ -26,7 +27,7 @@ secret() {
 }
 check_pods() {
   k -n langfuse get pods -o wide > "$evidence/pods.txt" 2>&1
-  if k -n langfuse wait --for=condition=Ready pod -l app.kubernetes.io/part-of=langfuse-stack \
+  if k -n langfuse wait --for=condition=Ready pod -l app.kubernetes.io/part-of=langfuse-stack,app.kubernetes.io/component!=user-password \
     --timeout=180s >> "$evidence/pods.txt" 2>&1 &&
     k -n observability rollout status deploy/otel-collector --timeout=60s >> "$evidence/pods.txt" 2>&1; then
     record PASS 'Pods ready'
@@ -149,7 +150,7 @@ pod_versions() {
   local format='{range .items[*]}{.metadata.name}{" "}{.metadata.uid}{" "}'
   format+='{range .status.containerStatuses[*]}{.name}{"="}{.restartCount}{" "}{end}{"\n"}{end}'
   local rows
-  rows=$(k -n langfuse get pods -l app.kubernetes.io/part-of=langfuse-stack -o "jsonpath=$format") || return 1
+  rows=$(k -n langfuse get pods -l app.kubernetes.io/part-of=langfuse-stack,app.kubernetes.io/component!=user-password -o "jsonpath=$format") || return 1
   printf '%s\n' "$rows" | sort
 }
 inventory_valid() {
@@ -176,6 +177,37 @@ check_upgrade() {
     fi
   else
     record FAIL 'Helm upgrade'
+  fi
+}
+login() { python3 scripts/lib/check_login.py "$1" http://127.0.0.1:13000 "$email" "$2" 2>> "$evidence/password.txt"; }
+check_password() {
+  local email old new encoded refused ended
+  email=$(k -n langfuse get configmap langfuse-env -o 'jsonpath={.data.LANGFUSE_INIT_USER_EMAIL}')
+  old=$(secret init-user-password)
+  new=$(openssl rand -hex 16)
+  login_tmp=$(mktemp -d)
+  if ! printf %s "$old" | login login "$login_tmp/old"; then
+    record FAIL 'Sign in with the Secret password'
+    return
+  fi
+  record PASS 'Sign in with the Secret password'
+  encoded=$(printf %s "$new" | base64 | tr -d '\n')
+  if ! printf '{"data":{"init-user-password":"%s"}}' "$encoded" |
+    k -n langfuse patch secret langfuse-runtime --patch-file /dev/stdin >/dev/null ||
+    ! h upgrade langfuse chart/langfuse-stack -n langfuse --reuse-values --wait --timeout 15m \
+      >> "$evidence/password.txt" 2>&1 ||
+    ! printf %s "$new" | login login "$login_tmp/new"; then
+    record FAIL 'Changed Secret changes the password'
+    return
+  fi
+  record PASS 'Changed Secret changes the password'
+  login session "$login_tmp/old"; ended=$?
+  printf %s "$old" | login login "$login_tmp/refused"; refused=$?
+  # 1 is a refusal; 2 means the check could not run.
+  if (( ended == 1 && refused == 1 )); then
+    record PASS 'Old password and its session refused'
+  else
+    record FAIL 'Old password and its session refused'
   fi
 }
 check_memory() {
@@ -214,6 +246,7 @@ check_demo
 check_clickhouse
 check_object_store
 check_network_policy
+check_password
 check_upgrade
 check_memory
 finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)

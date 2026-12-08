@@ -5,3 +5,5 @@ objectStorage:
 networkPolicy:
   flavor: kubernetes
   allowedClientNamespaces: [observability]
+init:
+  syncUserPassword: true

@@ -134,10 +134,43 @@ spec:
       ports: [{port: {{ $.Values.redis.port }}, protocol: TCP}]
     {{- end }}
     {{- end }}
+{{- if and .Values.init.syncUserPassword (eq .Values.postgres.mode "external") }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: langfuse-user-password-egress
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: user-password
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with .Values.networkPolicy.egressExceptCidrs }}
+            except:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+      ports: [{port: {{ .Values.postgres.port }}, protocol: TCP}]
+    {{- range .Values.network.externalPostgresCidrs }}
+    - to: [{ipBlock: {cidr: {{ . | quote }}}}]
+      ports: [{port: {{ $.Values.postgres.port }}, protocol: TCP}]
+    {{- end }}
+{{- end }}
 {{- $targets := list
   (dict "component" "web" "sources" (list "bootstrap" "web-tls") "ports" (list 3000))
   (dict "component" "clickhouse" "sources" (list "web" "worker") "ports" (list 8123 9000))
-  (dict "component" "postgres" "sources" (list "web" "worker") "ports" (list 5432))
+  (dict "component" "postgres" "sources" (ternary (list "web" "worker" "user-password") (list "web" "worker") .Values.init.syncUserPassword) "ports" (list 5432))
   (dict "component" "redis" "sources" (list "web" "worker") "ports" (list 6379))
   (dict "component" "object-store" "sources" (list "web" "worker") "ports" (list 8333)) }}
 {{- range $target := $targets }}

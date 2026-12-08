@@ -105,6 +105,63 @@ class ChartTests(unittest.TestCase):
         result = subprocess.run(['bash', '-c', 'CLUSTER_NAME="bad/context"; source scripts/common.sh'], cwd=ROOT, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
 
+class UserPasswordTests(unittest.TestCase):
+    ON = ('--set', 'init.syncUserPassword=true')
+
+    def test_off_by_default(self):
+        out = render().stdout
+        self.assertNotIn('langfuse-user-password', out)
+        self.assertNotRegex(out, r'(?m)^\s+- user-password$')
+
+    def test_job(self):
+        out = render(*self.ON).stdout
+        job = next(d for d in out.split('\n---') if 'kind: Job' in d and 'name: langfuse-user-password' in d)
+        for text in ('helm.sh/hook: post-install,post-upgrade', 'langfuse/langfuse:',
+                     'key: init-user-password', 'key: database-url', 'runAsNonRoot: true',
+                     'readOnlyRootFilesystem: true', 'async function syncPassword'):
+            self.assertIn(text, job)
+
+    def test_policies_let_it_reach_only_postgres(self):
+        external = ('--set', 'postgres.mode=external', '--set', 'postgres.host=db.example',
+                    '--set', 'network.externalPostgresCidrs[0]=192.0.2.0/24')
+        docs = lambda *args: render(*self.ON, *args).stdout.split('\n---')
+        inside = next(d for d in docs() if 'name: langfuse-allow-postgres\n' in d)
+        self.assertIn('- user-password', inside)
+        outside = next(d for d in docs(*external) if 'name: langfuse-user-password-egress\n' in d)
+        self.assertIn('192.0.2.0/24', outside)
+        self.assertNotIn('443', outside)
+        cilium = ('--set', 'networkPolicy.flavor=cilium')
+        own = lambda *args: next(d for d in docs(*cilium, *args) if 'kind: CiliumNetworkPolicy' in d and 'name: langfuse-user-password\n' in d)
+        self.assertIn('component: postgres', own())
+        self.assertIn('192.0.2.0/24', own(*external))
+        ingress = next(d for d in docs(*cilium) if 'kind: CiliumNetworkPolicy' in d and 'name: langfuse-postgres\n' in d)
+        self.assertIn('"user-password"', ingress)
+
+    def test_sync(self):
+        script = r"""
+const assert = require('assert');
+const { syncPassword } = require('./chart/langfuse-stack/files/sync-user-password.js');
+const bcrypt = { compare: async (p, h) => h === `hash:${p}`, hash: async (p, cost) => { assert.equal(cost, 12); return `hash:${p}`; } };
+const run = async (user, password) => {
+  const updates = [];
+  const users = { findUnique: async () => user, update: async (u) => updates.push(u) };
+  const result = await syncPassword({ users, bcrypt, email: 'a@example.test', password, now: () => 'now' });
+  return { result, updates };
+};
+(async () => {
+  assert.deepEqual(await run({ id: '1', password: 'hash:old-password' }, 'new-password'),
+    { result: 'changed', updates: [{ where: { id: '1' }, data: { password: 'hash:new-password', sessionsExpiredAt: 'now' } }] });
+  assert.deepEqual(await run({ id: '1', password: 'hash:same-password' }, 'same-password'), { result: 'unchanged', updates: [] });
+  assert.deepEqual(await run(null, 'new-password'), { result: 'missing', updates: [] });
+  await assert.rejects(run({ id: '1', password: null }, 'new-password'), /identity provider/);
+  await assert.rejects(run({ id: '1', password: 'x' }, 'short'), /at least 8/);
+  await assert.rejects(run({ id: '1', password: 'x' }, 'x'.repeat(73)), /at most 72/);
+})().catch((error) => { console.error(error); process.exit(1); });
+"""
+        result = subprocess.run(['node', '-e', script], cwd=ROOT, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
 class ConsumerCompatibilityTests(unittest.TestCase):
     def test_tls_ingress_routing(self):
         for flavor in ('cilium', 'kubernetes'):
@@ -141,7 +198,7 @@ class ConsumerCompatibilityTests(unittest.TestCase):
 
     def test_schema_and_extension(self):
         for value in ('objectStorage.mode=bad', 'postgres.mode=bad', 'redis.mode=bad',
-                      'redis.engine=bad', 'networkPolicy.flavor=bad', 'webTls.enabled=wrong',
+                      'redis.engine=bad', 'networkPolicy.flavor=bad', 'webTls.enabled=wrong', 'init.syncUserPassword=wrong',
                       'network.webIngressFromCIDRs=wrong'):
             self.assertNotEqual(render('--set', value).returncode, 0, value)
         self.assertEqual(render('--set', 'chartChecksum=legacy').returncode, 0)
