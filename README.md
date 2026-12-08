@@ -11,6 +11,11 @@ make e2e
 
 The chart runs Langfuse web and worker, ClickHouse, PostgreSQL, Redis or Valkey, and S3-compatible object storage. `make e2e` proves the stack end to end: a demo app sends a trace through an [OpenTelemetry collector](https://opentelemetry.io/docs/collector/), and a script reads it back from Langfuse.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/dark.svg">
+  <img src="diagrams/light.svg" alt="The demo app sends a trace through the OpenTelemetry collector to Langfuse web, which puts it in object storage and queues a job in Redis or Valkey. The Langfuse worker takes the job and writes the trace to ClickHouse. PostgreSQL holds the settings.">
+</picture>
+
 The repo exists because the upstream Helm chart pulls dependency images from Bitnami's legacy registry, and because running Langfuse v4 on a small cluster turned up a set of defects that a chart should handle for you. Those defects are written up in [docs/lessons.md](docs/lessons.md).
 
 ## Prerequisites
@@ -67,6 +72,7 @@ REDIS_ENGINE=valkey make e2e
 |---|---|
 | `make check-versions` | Checks that every image has a tag and a digest, and that `VERSION` equals the chart version |
 | `make demo` | Builds, loads and runs the demo app |
+| `make diagrams` | Draws the README diagram. Needs [D2](https://d2lang.com/) |
 | `make dist` | Builds the release files into `dist/` |
 | `make down` | Deletes the cluster |
 | `make e2e` | Runs `prereqs`, `up`, `install`, `demo` and `verify` |
@@ -189,6 +195,7 @@ A hook Job updates the password, and that user has to sign in again everywhere. 
 | `deploy/eks/values.yaml` | Example overlay for EKS. Renders; untested. |
 | `deploy/kind/otel-collector.yaml` | OpenTelemetry collector, its Service and network policy, in namespace `observability`. |
 | `deploy/kind/values.yaml` | Values overlay for kind. Tested by `make e2e`. |
+| `diagrams/` | The README diagram: [D2](https://d2lang.com/) source, and the SVGs `make diagrams` draws from it. |
 | `docs/` | [AKS](docs/aks.md), [consuming the chart](docs/consuming.md), [EKS](docs/eks.md), [lessons](docs/lessons.md), [versioning](docs/versioning.md). |
 | `kind/cluster.yaml` | kind cluster definition, node image pinned by digest. |
 | `mise.toml` | Tool version pins, for [mise](https://mise.jdx.dev). |

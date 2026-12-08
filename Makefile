@@ -3,13 +3,18 @@
 .NOTPARALLEL:
 
 # `make help` is generated from the ## comments.
-.PHONY: check-versions demo dist down e2e help install lint prereqs release release-dry-run release-tag release-tag-dry-run test up verify
+.PHONY: check-versions demo diagrams dist down e2e help install lint prereqs release release-dry-run release-tag release-tag-dry-run test up verify
 
 check-versions: ## Check the pinned versions
 	@./scripts/check-versions.sh
 
 demo: ## Build, load and run the demo app
 	@./scripts/demo.sh
+
+diagrams: ## Draw the README diagram (needs D2)
+	@set -e; for theme in light dark; do \
+	  d2 --layout elk --pad 10 diagrams/$$theme.d2 diagrams/$$theme.svg; \
+	done
 
 dist: ## Build the release files into dist/
 	@./scripts/build-release-assets.sh "$(if $(VERSION),$(VERSION),$(shell cat VERSION))" dist
