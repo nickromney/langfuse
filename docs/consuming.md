@@ -8,14 +8,14 @@ Install the chart from the Helm repository at an exact version. Never use a rang
 
 ```bash
 helm repo add langfuse-stack https://nickromney.github.io/langfuse
-helm install langfuse langfuse-stack/langfuse-stack --version 0.1.0 \
+helm install langfuse langfuse-stack/langfuse-stack --version 0.2.0 \
   --namespace langfuse -f my-values.yaml
 ```
 
 Record the release in a `langfuse-stack.lock` file, so that a later change to the tag or the archive shows up as drift. With this repository checked out and the release tag present locally:
 
 ```bash
-bin/pin.sh --execute --version 0.1.0 path/to/langfuse-stack.lock
+bin/pin.sh --execute --version 0.2.0 path/to/langfuse-stack.lock
 bin/pin.sh --check path/to/langfuse-stack.lock
 ```
 
@@ -23,11 +23,11 @@ bin/pin.sh --check path/to/langfuse-stack.lock
 
 ```text
 chart langfuse-stack
-version 0.1.0
+version 0.2.0
 origin github.com/nickromney/langfuse
-ref v0.1.0
+ref v0.2.0
 commit 0123456789abcdef0123456789abcdef01234567
-sha256 langfuse-stack-0.1.0.tgz 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+sha256 langfuse-stack-0.2.0.tgz 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 ```
 
 ## Sibling mode
