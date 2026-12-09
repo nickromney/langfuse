@@ -34,11 +34,11 @@ To run the stack you need:
 
 To change it you also need:
 
-- [Git](https://git-scm.com), [Node.js](https://nodejs.org) and [Ruby](https://www.ruby-lang.org), for `make test`
-- [shellcheck](https://www.shellcheck.net/) and [yamllint](https://yamllint.readthedocs.io/), for `make lint`
-- [uv](https://docs.astral.sh/uv/), for the demo app's own tests
+- [Git](https://git-scm.com), [Node.js](https://nodejs.org), [Ruby](https://www.ruby-lang.org) and [uv](https://docs.astral.sh/uv/), for `make test`
+- [Ruff](https://docs.astral.sh/ruff/), [shellcheck](https://www.shellcheck.net/) and [yamllint](https://yamllint.readthedocs.io/), for `make lint`
+- [lefthook](https://lefthook.dev), for `make hooks`
 
-Run `mise install` once and [mise](https://mise.jdx.dev) installs Helm, kind, kubectl, shellcheck and yamllint at the versions in `mise.toml`. The demo app image is built locally and loaded into kind; nothing is pushed to a registry.
+Run `mise install` once and [mise](https://mise.jdx.dev) installs Helm, kind, kubectl, Ruff, shellcheck, uv and yamllint at the versions in `mise.toml`. The demo app image is built locally and loaded into kind; nothing is pushed to a registry.
 
 ## Quickstart
 
@@ -77,18 +77,19 @@ REDIS_ENGINE=valkey make e2e
 | `make down` | Deletes the cluster |
 | `make e2e` | Runs `prereqs`, `up`, `install`, `demo` and `verify` |
 | `make help` | Lists these commands |
+| `make hooks` | Installs the Git hooks: quick checks of the staged files before a commit, and `make lint test check-versions` before a push |
 | `make install` | Creates the Secrets, then installs or updates the stack |
-| `make lint` | Runs shellcheck, yamllint and `helm lint` |
+| `make lint` | Runs shellcheck, Ruff, yamllint and `helm lint` |
 | `make prereqs` | Checks that the tools you need are installed |
 | `make release` | Prepares and commits a release on a branch. Needs `VERSION=X.Y.Z` |
 | `make release-dry-run` | Previews `make release`. Needs `VERSION=X.Y.Z` |
 | `make release-tag` | Tags a release on `main`. Needs `VERSION=X.Y.Z` |
 | `make release-tag-dry-run` | Previews `make release-tag`. Needs `VERSION=X.Y.Z` |
-| `make test` | Renders the chart for every overlay, engine, PostgreSQL mode and policy flavour, validates the values schema, and tests the scripts, the release tooling and this README |
+| `make test` | Renders the chart for every overlay, engine, PostgreSQL mode and policy flavour, validates the values schema, and checks that the kind proof's files agree on names, ports and Secret keys, and tests the scripts, the release tooling, this README and the demo app |
 | `make up` | Creates the cluster |
 | `make verify` | Checks the running stack |
 
-Run `make lint test check-versions` before committing. It needs [Helm](https://helm.sh/docs/intro/install/), [shellcheck](https://www.shellcheck.net/), [yamllint](https://yamllint.readthedocs.io/) and the tools for `make test`, but no cluster.
+Run `make lint test check-versions` before pushing; `make hooks` makes Git do it. It needs [Helm](https://helm.sh/docs/intro/install/) and the tools for `make lint` and `make test`, but no cluster.
 
 ## What is and is not proven
 
@@ -185,7 +186,6 @@ A hook Job updates the password, and that user has to sign in again everywhere. 
 
 | Path | Purpose |
 |---|---|
-| `.github/workflows/ci.yml` | Runs `make lint test check-versions`, and `make e2e` on a hosted runner. Actions are pinned to commit SHAs. |
 | `.github/workflows/helm-index.yml` | Runs on `main` after a release: rebuilds the Helm repository index from the published releases and deploys it to GitHub Pages. |
 | `.github/workflows/release.yml` | Runs on a `vX.Y.Z` tag: checks the version, runs the offline checks, packages and attests the chart, and creates the GitHub Release. |
 | `apps/otel-demo` | Synthetic demo app, run as a Job in namespace `demo`. Has its own README and tests. |

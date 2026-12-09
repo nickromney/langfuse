@@ -4,9 +4,8 @@
 set -euo pipefail
 
 REQUIRED='curl docker helm kind kubectl openssl python3'
-LINT='shellcheck yamllint'
-TEST='git node ruby'
-DEMO_TEST='uv'
+LINT='ruff shellcheck yamllint'
+TEST='git node ruby uv'
 MEMORY_GB=6
 missing=()
 
@@ -22,8 +21,7 @@ usage() {
     '' \
     "Required: $REQUIRED" \
     "Optional: $LINT (for make lint)" \
-    "          $TEST (for make test)" \
-    "          $DEMO_TEST (for the demo app's own tests)"
+    "          $TEST (for make test)"
 }
 
 # Run the tool rather than look for it: a mise or asdf shim can be on PATH with
@@ -42,7 +40,7 @@ hint() {
   local package=$1
   case "$1" in
     docker) echo 'https://docs.docker.com/get-started/get-docker/'; return ;;
-    helm | kind | kubectl | shellcheck | yamllint) # pinned in mise.toml
+    helm | kind | kubectl | ruff | shellcheck | uv | yamllint) # pinned in mise.toml
       if have mise; then echo 'mise install'; else echo 'install mise (https://mise.jdx.dev), then run mise install'; fi
       return
       ;;
@@ -111,7 +109,6 @@ check_docker
 {
   check_optional 'make lint' $LINT
   check_optional 'make test' $TEST
-  check_optional "the demo app's own tests" $DEMO_TEST
 }
 echo
 if ((${#missing[@]} > 0)); then

@@ -1,0 +1,8 @@
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["E", "W", "F", "I", "B", "C4", "UP"]
+# The tests keep each helm invocation and each assertion on one line, and name
+# their small local helpers with lambdas.
+ignore = ["E501", "E731"]
