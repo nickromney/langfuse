@@ -2,8 +2,11 @@
 # Goals given together run in order, even under make -j.
 .NOTPARALLEL:
 
+# Every YAML file that is not a Helm template.
+YAML := .github .yamllint.yaml apps/otel-demo/k8s chart/langfuse-stack/Chart.yaml chart/langfuse-stack/values.yaml deploy kind lefthook.yml
+
 # `make help` is generated from the ## comments.
-.PHONY: check-versions demo diagrams dist down e2e help install lint prereqs release release-dry-run release-tag release-tag-dry-run test up verify
+.PHONY: check-versions demo diagrams dist down e2e help hooks install lint prereqs release release-dry-run release-tag release-tag-dry-run test up verify
 
 check-versions: ## Check the pinned versions
 	@./scripts/check-versions.sh
@@ -33,13 +36,17 @@ help: ## Show this help
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | \
 	  awk -F ':.*## ' '{ printf "  make %-19s  %s\n", $$1, $$2 }' | LC_ALL=C sort
 
+hooks: ## Install the pre-commit and pre-push hooks (needs lefthook)
+	@lefthook install
+
 install: ## Create the Secrets, then install or update the stack
 	@./scripts/create-secret.sh
 	@./scripts/install.sh
 
-lint: ## Lint the scripts, YAML and chart (needs shellcheck and yamllint)
-	@shellcheck scripts/*.sh bin/*.sh
-	@yamllint -c .yamllint.yaml deploy kind .github
+lint: ## Lint the scripts, Python, YAML and chart (needs ruff, shellcheck and yamllint)
+	@shellcheck -x scripts/*.sh bin/*.sh
+	@ruff check --quiet .
+	@yamllint -c .yamllint.yaml $(YAML)
 	@helm lint chart/langfuse-stack -f deploy/kind/values.yaml
 
 prereqs: ## Check that the tools you need are installed
@@ -59,6 +66,7 @@ release-tag-dry-run: ## Preview make release-tag (needs VERSION=X.Y.Z)
 
 test: ## Run the offline tests (needs no cluster)
 	@python3 -m unittest discover -s tests -v
+	@cd apps/otel-demo && uv run --frozen pytest -q
 
 up: ## Create the cluster
 	@./scripts/up.sh

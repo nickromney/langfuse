@@ -79,8 +79,11 @@ class ChartTests(unittest.TestCase):
             self.assertIn('name: langfuse-web-tls', result.stdout)
             self.assertIn('192.0.2.0/24', result.stdout)
             self.assertIn('observability', result.stdout)
-            import re
-            checksum = lambda text: re.search(r'checksum/config: ([a-f0-9]{64})', next(doc for doc in text.split('---') if 'kind: Deployment' in doc and 'name: langfuse-web-tls' in doc)).group(1)
+
+            def checksum(text):
+                proxy = next(doc for doc in text.split('---') if 'kind: Deployment' in doc and 'name: langfuse-web-tls' in doc)
+                return re.search(r'checksum/config: ([a-f0-9]{64})', proxy).group(1)
+
             changed = render(*args, '--set', 'webTls.maxBodySize=8m')
             self.assertNotEqual(checksum(result.stdout), checksum(changed.stdout))
 

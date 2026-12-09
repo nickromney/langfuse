@@ -1,14 +1,14 @@
 import hashlib
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = ('curl', 'docker', 'helm', 'kind', 'kubectl', 'openssl', 'python3')
-OPTIONAL = ('git', 'node', 'ruby', 'shellcheck', 'uv', 'yamllint')
+OPTIONAL = ('git', 'node', 'ruby', 'ruff', 'shellcheck', 'uv', 'yamllint')
 
 
 def docker(info='echo 9000000000', buildx='exit 0'):

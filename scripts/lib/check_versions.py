@@ -11,8 +11,7 @@ chart_version = re.search(r'^version: (\S+)$', chart, re.MULTILINE)
 if not chart_version or version != chart_version.group(1):
     sys.exit('VERSION does not match Chart.yaml version')
 image_section = values.split('images:', 1)[1].split('\n\n', 1)[0]
-names = 'web|worker|clickhouse|redis|valkey|postgres|wait|smoke|webTls|objectStore'
-images = re.findall(rf'^  (?:{names}): (\S+)', image_section, re.MULTILINE)
+images = re.findall(r'^  [A-Za-z][A-Za-z0-9]*: (\S+)', image_section, re.MULTILINE)
 for path in ('deploy/kind/otel-collector.yaml', 'kind/cluster.yaml'):
     images.extend(re.findall(r'^\s*image: (\S+)', pathlib.Path(path).read_text(), re.MULTILINE))
 
