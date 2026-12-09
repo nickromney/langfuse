@@ -186,7 +186,6 @@ A hook Job updates the password, and that user has to sign in again everywhere. 
 
 | Path | Purpose |
 |---|---|
-| `.github/workflows/ci.yml` | Runs `make lint test check-versions`, and `make e2e` on a hosted runner. Actions are pinned to commit SHAs. |
 | `.github/workflows/helm-index.yml` | Runs on `main` after a release: rebuilds the Helm repository index from the published releases and deploys it to GitHub Pages. |
 | `.github/workflows/release.yml` | Runs on a `vX.Y.Z` tag: checks the version, runs the offline checks, packages and attests the chart, and creates the GitHub Release. |
 | `apps/otel-demo` | Synthetic demo app, run as a Job in namespace `demo`. Has its own README and tests. |
