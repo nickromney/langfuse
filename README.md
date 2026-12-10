@@ -190,7 +190,7 @@ A hook Job updates the password, and that user has to sign in again everywhere. 
 | `.github/workflows/release.yml` | Runs on a `vX.Y.Z` tag: checks the version, runs the offline checks, packages and attests the chart, and creates the GitHub Release. |
 | `apps/otel-demo` | Synthetic demo app, run as a Job in namespace `demo`. Has its own README and tests. |
 | `bin/pin.sh` | Writes and checks a `langfuse-stack.lock` file for repositories that consume a release. |
-| `chart/langfuse-stack` | The Helm chart (appVersion 4.90.0). It creates no Secret. `values.schema.json` validates the switches. Its metadata sets a `kubeVersion` constraint (1.30 or later), `home` and `sources`, and a licence annotation. `NOTES.txt` prints the UI command after install, and the chart has its own [README](chart/langfuse-stack/README.md). |
+| `chart/langfuse-stack` | The Helm chart (appVersion 4.95.0). It creates no Secret. `values.schema.json` validates the switches. Its metadata sets a `kubeVersion` constraint (1.30 or later), `home` and `sources`, and a licence annotation. `NOTES.txt` prints the UI command after install, and the chart has its own [README](chart/langfuse-stack/README.md). |
 | `deploy/aks/values.yaml` | Example overlay for AKS. Renders; not installed from this repo. |
 | `deploy/eks/values.yaml` | Example overlay for EKS. Renders; untested. |
 | `deploy/kind/otel-collector.yaml` | OpenTelemetry collector, its Service and network policy, in namespace `observability`. |
@@ -242,8 +242,8 @@ Every image is pinned by exact tag and full `sha256:` digest. The table shortens
 | Demo app base | `python:3.13.18-slim-bookworm@sha256:f0fa218d5b06...` | `apps/otel-demo/Dockerfile` | `make check-versions` requires a dotted numeric tag and a digest |
 | Dependency wait | `docker.io/library/busybox:1.37.0@sha256:a7dbc319b143...` | chart `values.yaml` | Init container; `verify.sh` also uses it as a probe pod |
 | Kubernetes node (kind) | `kindest/node:v1.36.4@sha256:099e049362a1...` | `kind/cluster.yaml` | Kubernetes 1.36.4 |
-| Langfuse web | `docker.io/langfuse/langfuse:4.90.0@sha256:7b150f234856...` | chart `values.yaml` | Tag equals chart `appVersion`; no floating tag |
-| Langfuse worker | `docker.io/langfuse/langfuse-worker:4.90.0@sha256:1859ba880b19...` | chart `values.yaml` | Same tag as web |
+| Langfuse web | `docker.io/langfuse/langfuse:4.95.0@sha256:13e20ea705bd...` | chart `values.yaml` | Tag equals chart `appVersion`; no floating tag |
+| Langfuse worker | `docker.io/langfuse/langfuse-worker:4.95.0@sha256:9ef1e278d51b...` | chart `values.yaml` | Same tag as web |
 | Object store | `docker.io/chrislusf/seaweedfs:4.54@sha256:4b42c212543a...` | chart `values.yaml` | Used only when `objectStorage.inCluster.enabled` |
 | OpenTelemetry collector | `docker.io/otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181d...` | `deploy/kind/otel-collector.yaml` | kind proof only; tag and digest like every other pin |
 | PostgreSQL | `docker.io/library/postgres:16.16-alpine@sha256:f2f98726820d...` | chart `values.yaml` | Used only in `inCluster` mode; major 16 |
