@@ -10,8 +10,8 @@ podAnnotations: {}
 # Every image must be pinned to an exact tag and digest; the chart refuses
 # floating tags such as `:4` or `:latest`.
 images:
-  web: docker.io/langfuse/langfuse:4.90.0@sha256:7b150f23485628efa27701aaa7e27448abaa5a955137ca53172816e839dd2f10
-  worker: docker.io/langfuse/langfuse-worker:4.90.0@sha256:1859ba880b19f0861f43132da3ad527e91f1fb6e295a734fd035b56c8c858515
+  web: docker.io/langfuse/langfuse:4.95.0@sha256:13e20ea705bd54449f8c43535618495a1ff6ad41dab0056ebda89485cbd7e32a
+  worker: docker.io/langfuse/langfuse-worker:4.95.0@sha256:9ef1e278d51ba2d348fea78965cb8bd7d13c078bff63026a2fe4a2644acd2dc1
   # Langfuse v4 needs ClickHouse >= 25.12. 26.3 is an LTS line.
   clickhouse: docker.io/clickhouse/clickhouse-server:26.3.76.2@sha256:91acb754af1a42f34b92e42dc1f3d286a3165330dd7f177c67aca59f38562c4e
   # Langfuse v4 needs Redis >= 7.0 or Valkey >= 8.0; redis.engine picks one.

@@ -9,6 +9,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - `init.syncUserPassword`, off by default. When on, a post-install and post-upgrade hook Job sets the first user's password from `init-user-password` in the Secret, so the password can be changed without email. A change ends that user's open sessions.
 - `make prereqs`, which checks for the tools this repository needs and says how to install any that are missing. `make e2e` runs it first.
 
+### Changed
+
+- Langfuse web and worker move from 4.90.0 to 4.95.0, both pinned by tag and digest. The chart `appVersion` follows.
+
 ## [0.2.0] - 2026-12-07
 
 ### Changed
