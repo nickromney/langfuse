@@ -4,7 +4,9 @@
 
 The file `VERSION` is the version of record. The chart `version` in `chart/langfuse-stack/Chart.yaml` must equal it, and `make check-versions` fails if they differ. Git tags are `vX.Y.Z` and match both. A tag with a different chart version is a mistake, and the release workflow rejects it.
 
-Do not edit `VERSION` or the chart `version` by hand. `make release` moves them together.
+Do not edit `VERSION` or the chart `version` by hand. `make release` moves them together, with the changelog heading, or changes nothing. One module, `scripts/lib/version_of_record.py`, reads and writes these files for the release scripts and `make check-versions`.
+
+Verified by: `tests/test_release.py` (`VersionOfRecordTests`, `ReleaseTests`, `VersionCheckTests`, and `DocumentationTests` for the workflow's tag check).
 
 ## How a release is cut
 
@@ -30,7 +32,7 @@ Each GitHub Release carries these files. `make dist` builds the same set into `d
 | `langfuse-stack-X.Y.Z-values.schema.json` | The chart's values schema, for validating values outside Helm. |
 | `SHA256SUMS` | Digests of the archive, the image list, the rendered manifests and the schema. |
 
-[RELEASING.md](../RELEASING.md) names only the archive and its SHA-256 file; the other files come from the same build script.
+Verified by: `tests/test_release.py` (`AssetTests`, `DocumentationTests`).
 
 ## What consumers use
 
@@ -54,9 +56,11 @@ Every image is pinned by exact tag and sha256 digest, with no floating tags such
 
 `make check-versions` checks all four, and that `VERSION` equals the chart version. Each image must carry a dotted numeric tag (a leading `v` is allowed, as in the kind node's `v1.36.4`) and a digest. The README's component table must show every one of these pins with its tag and the first 12 hex characters of its digest; `tests/test_readme_pins.py` fails if it does not, so change the table in the same commit as a pin.
 
-The chart enforces the same rule at render time. `helm template` fails for any entry under `images`, including images the current values do not use, unless it has a dotted numeric tag and a `@sha256:` digest. `tests/test_chart.py` covers a tag without a digest and a `:latest` tag with a digest.
+The chart enforces the same rule at render time. `helm template` fails for any entry under `images`, including images the current values do not use, unless it has a dotted numeric tag and a `@sha256:` digest. `tests/test_chart.py` covers every entry, with a tag without a digest and with a `:latest` tag with a digest.
 
 The metrics-server Helm chart that `make up` installs is pinned by version in `scripts/common.sh`, and `make check-versions` checks that the version is set. The demo app's OpenTelemetry Python packages are pinned with `==` in `apps/otel-demo/pyproject.toml` (1.45.2), with `apps/otel-demo/uv.lock` beside it. GitHub Actions in `.github/workflows` are pinned to commit SHAs with the release in a comment.
+
+Verified by: `tests/test_release.py` (`VersionCheckTests`), `tests/test_platform_contract.py` (every rendered image is one of the pins) and `tests/test_tooling.py` (`DocumentedPinsTests`).
 
 ## Bump rules
 
@@ -85,7 +89,9 @@ The Kubernetes version follows what AKS and EKS offer. The kind node image in `k
 
 ## Tools
 
-Tool versions for kind, kubectl, helm, shellcheck and yamllint are pinned in `mise.toml`. `uv` is not. The metrics-server chart version is pinned in `scripts/common.sh`.
+Tool versions for helm, kind, kubectl, ruff, shellcheck, uv and yamllint are pinned in `mise.toml`. The metrics-server chart version is pinned in `scripts/common.sh`.
+
+Verified by: `tests/test_tooling.py` (`DocumentedPinsTests`).
 
 ## Who decides
 

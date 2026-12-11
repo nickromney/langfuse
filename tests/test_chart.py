@@ -71,6 +71,24 @@ class ChartTests(unittest.TestCase):
         self.assertNotEqual(render('--set', 'images.web=example:1.2.3').returncode, 0)
         self.assertNotEqual(render('--set', 'images.web=example:latest@sha256:' + 'a' * 64).returncode, 0)
 
+    def test_every_image_entry_must_be_pinned_even_when_unused(self):
+        # docs/versioning.md: the render fails for any entry under images, including images the values do not use.
+        values = (ROOT / 'chart/langfuse-stack/values.yaml').read_text()
+        names = re.findall(r'^  (\w+): \S+@sha256:', values.split('\nimages:\n')[1].split('\n\n')[0], re.M)
+        self.assertGreaterEqual(len(names), 10)
+        digest = '@sha256:' + 'a' * 64
+        for name in names:
+            for image in ('example:1.2.3', 'example:latest' + digest):
+                with self.subTest(image=name, value=image):
+                    result = render('--set', f'images.{name}={image}')
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('must have an exact tag and sha256 digest', result.stderr)
+            with self.subTest(image=name, value='pinned'):
+                self.assertEqual(render('--set', f'images.{name}=example:1.2{digest}').returncode, 0)
+        for image in ('example:4' + digest, 'example' + digest, 'example:v1.2.3' + digest, 'example:1.2.3@sha256:' + 'a' * 63, 'example:1.2.3' + digest + 'a'):
+            with self.subTest(value=image):
+                self.assertNotEqual(render('--set', f'images.smoke={image}').returncode, 0)
+
     def test_tls_and_ingress(self):
         for flavor in ('kubernetes', 'cilium'):
             args = ['--set', 'webTls.enabled=true', '--set', 'webTls.secretName=tls', '--set', f'networkPolicy.flavor={flavor}', '--set', 'network.webIngressFromCIDRs[0]=192.0.2.0/24', '--set', 'networkPolicy.allowedClientNamespaces[0]=observability']

@@ -6,7 +6,7 @@
 YAML := .github .yamllint.yaml apps/otel-demo/k8s chart/langfuse-stack/Chart.yaml chart/langfuse-stack/values.yaml deploy kind lefthook.yml
 
 # `make help` is generated from the ## comments.
-.PHONY: check-versions demo diagrams dist down e2e help hooks install lint prereqs release release-dry-run release-tag release-tag-dry-run test up verify
+.PHONY: check-versions demo diagrams dist down e2e help hooks install lint mutation mutation-execute prereqs release release-dry-run release-tag release-tag-dry-run test up verify
 
 check-versions: ## Check the pinned versions
 	@./scripts/check-versions.sh
@@ -49,6 +49,12 @@ lint: ## Lint the scripts, Python, YAML and chart (needs ruff, shellcheck and ya
 	@yamllint -c .yamllint.yaml $(YAML)
 	@helm lint chart/langfuse-stack -f deploy/kind/values.yaml
 
+mutation: ## Plan the mutation tests of the scripts; runs nothing
+	@./scripts/mutation-test.py $(MUTATION_ARGS)
+
+mutation-execute: ## Run the mutation tests; fails if a mutant survives
+	@./scripts/mutation-test.py --execute $(MUTATION_ARGS)
+
 prereqs: ## Check that the tools you need are installed
 	@./scripts/prereqs.sh
 
@@ -65,7 +71,7 @@ release-tag-dry-run: ## Preview make release-tag (needs VERSION=X.Y.Z)
 	@./scripts/release_tag.sh --dry-run "$(VERSION)"
 
 test: ## Run the offline tests (needs no cluster)
-	@python3 -m unittest discover -s tests -v
+	@python3 tests/parallel.py
 	@cd apps/otel-demo && uv run --frozen pytest -q
 
 up: ## Create the cluster

@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `make mutation` and `make mutation-execute`, which change the release, pin and install scripts one operator at a time in a throwaway copy and report any change the tests do not notice.
+
+### Changed
+
+- `make test` runs the tests in up to eight processes (`tests/parallel.py`); the same tests, each once.
+
+### Fixed
+
+- `make release`, `make up` and the kind context check no longer miss a match that is followed by more output. They piped into `grep -q`, which stops reading at the first match; the writer then died of SIGPIPE and `pipefail` reported no match. A second `make release` for a version already prepared failed with `Invalid changelog headings`, and with two kind clusters the scripts could report `Kind cluster not found`.
+- `make check-versions` now checks an image written as `- image:`, the first key of a container.
+- `make release` refuses a `Chart.yaml` with more than one `version` line.
+- `make release` is all or nothing. When a check or the commit failed, it left `VERSION`, `Chart.yaml` and `CHANGELOG.md` changed; it now puts them back and says so.
+- With the `kubernetes` policy flavour, the chart rendered `langfuse-allow-postgres`, `langfuse-allow-redis` and `langfuse-allow-object-store` even when it ran no such pod. It now renders an ingress policy only for a pod it runs, as the `cilium` flavour already did.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

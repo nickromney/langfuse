@@ -2,6 +2,8 @@
 
 Defects and quirks met while running Langfuse v4 on small Kubernetes clusters, each as symptom, cause and what the chart does about it. They come from the kind proof in this repo (last run 2026-12-07) and from real AKS deploys of an earlier copy of this chart. Where a lesson comes only from those AKS deploys, it says so. Version numbers refer to Langfuse 4.89.0 unless stated.
 
+Verified by: `tests/test_platform_contract.py` (`test_lessons_the_chart_acts_on`) and `tests/test_chart.py`, for what a render can show: `HOSTNAME`, the init containers, the rollout strategy, the ClickHouse and Redis memory settings, `NEXTAUTH_URL`, the LLM host check, DNS egress, object-storage egress and `storageClassName`. Symptoms and causes were seen on live clusters and are not re-checked offline.
+
 ## Ingestion and the API
 
 ### Legacy ingestion is dropped in v4
@@ -110,7 +112,7 @@ Defects and quirks met while running Langfuse v4 on small Kubernetes clusters, e
 
 - **Symptom.** Saving an LLM connection that points at an in-cluster service fails with `Invalid baseURL: Blocked IP address detected`.
 - **Cause.** Langfuse blocks internal addresses in the LLM connection API unless the host is whitelisted.
-- **What the chart does.** `llmConnectionWhitelistedHost` sets `LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST`. Hosts listed there, and in `llmEgressHosts`, are also opened in the egress policy for web and worker: by name on `llmEgressPort` with the `cilium` flavour, and with the `kubernetes` flavour, which cannot match names, as TCP 443 and `llmEgressPort` to any address outside `networkPolicy.egressExceptCidrs` (the private and link-local ranges by default). Entries must be bare hostnames; the chart fails the render otherwise. Leave both empty and no model endpoint is reachable, so the playground and LLM-as-a-judge evaluators fail. The playground runs from web, the evaluators from the worker.
+- **What the chart does.** `llmConnectionWhitelistedHost` sets `LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST`. Hosts listed there, and in `llmEgressHosts`, are also opened in the egress policy for web and worker: by name on `llmEgressPort` with the `cilium` flavour, and with the `kubernetes` flavour, which cannot match names, as TCP 443 and `llmEgressPort` to any address outside `networkPolicy.egressExceptCidrs` (the private and link-local ranges by default). Entries must be bare hostnames; with the `cilium` flavour, which matches them by name, the chart fails the render otherwise. Leave both empty and no model endpoint is reachable, so the playground and LLM-as-a-judge evaluators fail. The playground runs from web, the evaluators from the worker.
 
 ### Web tries outbound HTTPS at startup
 

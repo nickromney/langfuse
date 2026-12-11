@@ -60,7 +60,6 @@ if [ -n "$tgz" ]; then sha=$(hash_file "$tgz"); elif [ -z "$sha" ] && [ "$mode" 
 if [ -n "$sha" ] && ! [[ $sha =~ ^[0-9a-f]{64}$ ]]; then echo 'Invalid sha256' >&2; exit 1; fi
 echo "Plan: pin v$version ($commit) in ${locks[0]}"
 [ "$mode" = --execute ] || exit 0
-[ -n "$sha" ] || { echo 'Missing sha256' >&2; exit 1; }
 tmp="${locks[0]}.tmp"
 trap 'rm -f "$tmp"' EXIT
 printf 'chart langfuse-stack\nversion %s\norigin github.com/nickromney/langfuse\nref v%s\ncommit %s\nsha256 langfuse-stack-%s.tgz %s\n' "$version" "$version" "$commit" "$version" "$sha" > "$tmp"

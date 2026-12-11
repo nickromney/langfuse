@@ -155,6 +155,158 @@ class PlatformContract(unittest.TestCase):
             self.assertEqual((result['passed'], result['failed'], result['skipped'], result['result']), (1, 1, 1, 'FAIL'))
             self.assertEqual(result['checks'][1], {'id': 2, 'name': 'Second check', 'status': 'FAIL'})
 
+    def test_every_rendered_image_is_a_pin_and_every_pin_is_rendered(self):
+        pins = yaml_docs((CHART / 'values.yaml').read_text())[0]['images']
+        used = set()
+        for overlay, engine in itertools.product(('kind', 'aks', 'eks'), ('redis', 'valkey')):
+            objects = render('-f', f'deploy/{overlay}/values.yaml', '--set', f'redis.engine={engine}', '--set', 'webTls.enabled=true', '--set', 'webTls.secretName=tls',
+                             '--set', 'bootstrap.enabled=true', '--set', 'init.syncUserPassword=true', '--set', 'objectStorage.inCluster.enabled=true', '--set', 'objectStorage.mode=s3')
+            for template in filter(None, map(pod_template, objects)):
+                for container in template['spec'].get('initContainers', []) + template['spec']['containers']:
+                    self.assertIn(container['image'], pins.values(), container['name'])
+                    used.add(container['image'])
+        self.assertEqual(used, set(pins.values()))
+
+    def kind_render(self, *args):
+        return render('-f', 'deploy/kind/values.yaml', *args)
+
+    def test_chart_readme_service_ports(self):
+        table = dict(re.findall(r'^\| (langfuse-[a-z-]+) \| ([0-9, ]+) \|', (CHART / 'README.md').read_text(), re.M))
+        services = {o['metadata']['name']: [p['port'] for p in o['spec']['ports']] for o in self.kind_render('--set', 'webTls.enabled=true', '--set', 'webTls.secretName=tls') if o['kind'] == 'Service'}
+        self.assertEqual({name: [int(p) for p in ports.split(', ')] for name, ports in table.items()}, services)
+        self.assertEqual(len(services), 7)
+        # README.md and NOTES.txt: the UI is the web Service on port 3000.
+        for text in ((ROOT / 'README.md').read_text(), (CHART / 'templates/NOTES.txt').read_text()):
+            self.assertIn('port-forward svc/langfuse-web 3000:3000', text)
+
+    def test_readme_first_start_table(self):
+        readme = (ROOT / 'README.md').read_text()
+        table = dict(re.findall(r'^\| (Organisation|Project|Project public key|User) \| `([^`]+)` \|', readme, re.M))
+        (config,) = [o['data'] for o in self.kind_render() if o['kind'] == 'ConfigMap' and 'LANGFUSE_INIT_ORG_ID' in o['data']]
+        self.assertEqual(table, {'Organisation': config['LANGFUSE_INIT_ORG_ID'], 'Project': config['LANGFUSE_INIT_PROJECT_ID'],
+                                 'Project public key': config['LANGFUSE_INIT_PROJECT_PUBLIC_KEY'], 'User': config['LANGFUSE_INIT_USER_EMAIL']})
+
+    def test_readme_memory_limits(self):
+        section = (ROOT / 'README.md').read_text().split('## Memory footprint')[1]
+        table = {name: f'{number}{unit[0]}i' for name, number, unit in re.findall(r'^\| ([^|]+?) \| [^|]+ \| (\d+) ([MG])iB \|', section, re.M)}
+        containers = {'ClickHouse': 'clickhouse', 'Langfuse web': 'web', 'Langfuse worker': 'worker', 'Object store (SeaweedFS)': 'object-store', 'PostgreSQL': 'postgres', 'Redis': 'redis'}
+        self.assertEqual(sorted(table), sorted(containers))
+        limits = {c['name']: c['resources']['limits']['memory'] for o in self.kind_render() if pod_template(o) for c in pod_template(o)['spec']['containers']}
+        self.assertEqual({containers[name]: limit for name, limit in table.items()}, {name: limits[name] for name in containers.values()})
+
+    def test_hooks_are_off_by_default_and_run_after_install_and_upgrade(self):
+        jobs = lambda *args: {o['metadata']['name']: o['metadata']['annotations'].get('helm.sh/hook') for o in render(*args) if o['kind'] == 'Job'}
+        self.assertEqual(jobs(), {})
+        self.assertEqual(jobs('--set', 'bootstrap.enabled=true', '--set', 'init.syncUserPassword=true'),
+                         {'langfuse-smoke': 'post-install,post-upgrade', 'langfuse-user-password': 'post-install,post-upgrade'})
+        # The kind overlay turns the password hook on, as the README says.
+        self.assertEqual(list(jobs('-f', 'deploy/kind/values.yaml')), ['langfuse-user-password'])
+
+    def test_in_cluster_object_store_keeps_data_on_empty_dirs(self):
+        (store,) = [o for o in self.kind_render() if o['kind'] == 'Deployment' and o['metadata']['name'] == 'langfuse-object-store']
+        spec = store['spec']['template']['spec']
+        volumes = {v['name']: v for v in spec['volumes']}
+        mounts = {m['mountPath']: volumes[m['name']] for m in spec['containers'][0]['volumeMounts']}
+        self.assertEqual(sorted(mounts), ['/data', '/tmp'])
+        for volume in mounts.values():
+            self.assertIn('emptyDir', volume)
+        self.assertEqual([o['metadata']['name'] for o in render() if o['kind'] in ('Deployment', 'Service') and 'object-store' in o['metadata']['name']], [])
+
+    def test_chart_metadata(self):
+        chart = yaml_docs((CHART / 'Chart.yaml').read_text())[0]
+        self.assertEqual(chart['kubeVersion'], '>=1.30.0-0')
+        self.assertEqual((chart['home'], chart['sources']), ('https://github.com/nickromney/langfuse', ['https://github.com/nickromney/langfuse']))
+        self.assertEqual(chart['annotations']['artifacthub.io/license'], 'MIT')
+        self.assertIn('MIT License', (ROOT / 'LICENSE').read_text())
+        self.assertIn(f"appVersion {chart['appVersion']})", (ROOT / 'README.md').read_text())
+        self.assertEqual(yaml_docs((CHART / 'values.yaml').read_text())[0]['redis']['port'], 6379)
+
+    def test_lessons_the_chart_acts_on(self):
+        # docs/lessons.md, "What the chart does", for the lessons a render can show.
+        objects = render()
+        named = {(obj['kind'], obj['metadata']['name']): obj for obj in objects}
+        pods = {name: pod_template(obj)['spec'] for (kind, name), obj in named.items() if pod_template(obj)}
+        web, worker = pods['langfuse-web'], pods['langfuse-worker']
+        env = {item['name']: item.get('value') for item in web['containers'][0]['env']}
+        self.assertEqual(env['HOSTNAME'], '0.0.0.0')
+        for name in ('langfuse-web', 'langfuse-worker'):
+            self.assertEqual(named['Deployment', name]['spec']['strategy']['rollingUpdate'], {'maxSurge': 0, 'maxUnavailable': 1})
+            wait = pods[name]['initContainers'][0]
+            self.assertEqual(wait['name'], 'wait-for-dependencies')
+            self.assertIn('busybox:', wait['image'])
+            script = wait['command'][-1]
+            self.assertEqual(re.findall(r'"(langfuse-[a-z]+:\d+)"', script), ['langfuse-postgres:5432', 'langfuse-clickhouse:9000', 'langfuse-clickhouse:8123', 'langfuse-redis:6379'])
+            self.assertIn('until nc -z -w 2 "${host}" "${port}"', script)
+            self.assertIn('sleep 2\n', script)
+        self.assertEqual([c['name'] for c in web['initContainers']], ['wait-for-dependencies'])
+        migrations = worker['initContainers'][1]
+        self.assertEqual(migrations['name'], 'wait-for-migrations')
+        self.assertEqual(migrations['image'], web['containers'][0]['image'])
+        self.assertIn('until prisma migrate status', migrations['command'][-1])
+        self.assertIn('sleep 5\n', migrations['command'][-1])
+        external = {(o['kind'], o['metadata']['name']): o for o in render('--set', 'postgres.mode=external', '--set', 'postgres.host=db.example.test', '--set', 'postgres.port=6432', '--set', 'redis.mode=external', '--set', 'redis.host=cache.example.test', '--set', 'redis.port=6380')}
+        script = pod_template(external['Deployment', 'langfuse-web'])['spec']['initContainers'][0]['command'][-1]
+        self.assertIn('"db.example.test:6432"', script)
+        self.assertIn('"cache.example.test:6380"', script)
+        # ClickHouse: a server-wide cap, one StatefulSet, no Keeper.
+        configs = ''.join(value for obj in objects if obj['kind'] == 'ConfigMap' for value in obj['data'].values())
+        self.assertIn('<max_server_memory_usage>1610612736</max_server_memory_usage>', configs)
+        self.assertEqual(named['StatefulSet', 'langfuse-clickhouse']['spec']['replicas'], 1)
+        self.assertNotIn('keeper', json.dumps(objects).lower())
+        # Redis and Valkey: no eviction, and a memory cap below the container limit.
+        for engine in ('redis', 'valkey'):
+            redis = pod_template(next(o for o in render('--set', f'redis.engine={engine}') if o['metadata']['name'] == 'langfuse-redis' and o['kind'] == 'StatefulSet'))['spec']['containers'][0]
+            args = redis['args']
+            self.assertEqual(args[args.index('--maxmemory-policy') + 1], 'noeviction')
+            cap = re.fullmatch(r'(\d+)mb', args[args.index('--maxmemory') + 1])
+            limit = re.fullmatch(r'(\d+)Mi', redis['resources']['limits']['memory'])
+            self.assertLess(int(cap.group(1)), int(limit.group(1)))
+        # One public URL, and the LLM whitelist.
+        custom = render('--set', 'publicUrl=https://langfuse.example.test', '--set', 'llmConnectionWhitelistedHost=llm.example.test')
+        data = {key: value for obj in custom if obj['kind'] == 'ConfigMap' for key, value in obj['data'].items()}
+        self.assertEqual(data['NEXTAUTH_URL'], 'https://langfuse.example.test')
+        self.assertEqual(data['LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST'], 'llm.example.test')
+        default = {key: value for obj in objects if obj['kind'] == 'ConfigMap' for key, value in obj['data'].items()}
+        self.assertEqual(default['NEXTAUTH_URL'], 'http://localhost:3000')
+        for setting in ('llmConnectionWhitelistedHost=http://llm.example.test/v1', 'llmEgressHosts={llm.example.test:8443}'):
+            failed = subprocess.run(['helm', 'template', 'example', str(CHART), '--set', 'networkPolicy.flavor=cilium', '--set', setting], cwd=ROOT, text=True, capture_output=True)
+            self.assertNotEqual(failed.returncode, 0, setting)
+            self.assertIn('must be a bare hostname', failed.stderr)
+        # DNS under default-deny, in both flavours.
+        dns = named['NetworkPolicy', 'langfuse-dns']['spec']
+        self.assertEqual(dns['podSelector'], {})
+        self.assertEqual(dns['egress'], [{'to': [{'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'kube-system'}}, 'podSelector': {'matchLabels': {'k8s-app': 'kube-dns'}}}], 'ports': [{'port': 53, 'protocol': 'UDP'}, {'port': 53, 'protocol': 'TCP'}]}])
+        cilium = json.dumps(render('--set', 'networkPolicy.flavor=cilium'))
+        self.assertIn('{"ports": [{"port": "53", "protocol": "ANY"}], "rules": {"dns": [{"matchPattern": "*"}]}}', cilium)
+        self.assertIn('{"toFQDNs": [{"matchPattern": "*.amazonaws.com"}], "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]}', cilium)
+        for endpoint, port in (('http://minio.example.test:9000/x', '9000'), ('http://minio.example.test', '80'), ('https://minio.example.test/x', '443')):
+            cilium = json.dumps(render('--set', 'networkPolicy.flavor=cilium', '--set', f'objectStorage.s3.endpoint={endpoint}'))
+            self.assertIn(json.dumps({'toFQDNs': [{'matchName': 'minio.example.test'}], 'toPorts': [{'ports': [{'port': port, 'protocol': 'TCP'}]}]}), cilium)
+            self.assertNotIn('amazonaws', cilium)
+
+    def test_ingress_policies_exist_only_for_rendered_pods(self):
+        external = ['--set', 'postgres.mode=external', '--set', 'postgres.host=db.example.test', '--set', 'network.externalPostgresCidrs={10.0.0.4/32}',
+                    '--set', 'redis.mode=external', '--set', 'redis.host=cache.example.test', '--set', 'network.externalRedisCidrs={10.0.0.5/32}']
+        cases = (([], {'web', 'clickhouse', 'postgres', 'redis'}),
+                 (['--set', 'objectStorage.inCluster.enabled=true', '--set', 'objectStorage.s3.endpoint=http://langfuse-object-store:8333'], {'web', 'clickhouse', 'postgres', 'redis', 'object-store'}),
+                 (external, {'web', 'clickhouse'}))
+        for flavor, (args, expected) in itertools.product(('kubernetes', 'cilium'), cases):
+            with self.subTest(flavor=flavor, args=args):
+                objects = render('--set', f'networkPolicy.flavor={flavor}', *args)
+                pods = {pod_template(obj)['metadata']['labels']['app.kubernetes.io/component'] for obj in objects if pod_template(obj)}
+                self.assertEqual(pods - {'worker'}, expected)
+                selected = set()
+                for obj in objects:
+                    spec = obj.get('spec', {})
+                    if obj['kind'] == 'NetworkPolicy' and 'Ingress' in spec.get('policyTypes', []):
+                        selected.add(spec['podSelector'].get('matchLabels', {}).get('app.kubernetes.io/component'))
+                    if obj['kind'] == 'CiliumNetworkPolicy' and 'ingress' in spec:
+                        selected.add(spec['endpointSelector'].get('matchLabels', {}).get('app.kubernetes.io/component'))
+                # A policy for a pod the chart does not run would let web and worker reach
+                # whatever else later carried that label.
+                self.assertEqual(selected - {None, 'worker'}, expected)
+                self.assertLessEqual(selected - {None}, pods)
+
     def test_proof_enforces_security(self):
         self.assertIn('pod-security.kubernetes.io/enforce=restricted', (ROOT / 'scripts/create-secret.sh').read_text())
         self.assertIn('pod-security.kubernetes.io/enforce=restricted', (ROOT / 'scripts/demo.sh').read_text())

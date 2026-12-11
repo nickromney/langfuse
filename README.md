@@ -80,6 +80,8 @@ REDIS_ENGINE=valkey make e2e
 | `make hooks` | Installs the Git hooks: quick checks of the staged files before a commit, and `make lint test check-versions` before a push |
 | `make install` | Creates the Secrets, then installs or updates the stack |
 | `make lint` | Runs shellcheck, Ruff, yamllint and `helm lint` |
+| `make mutation` | Lists the mutants `make mutation-execute` would make in the scripts. Runs nothing |
+| `make mutation-execute` | Changes the scripts one operator at a time, in a throwaway copy, and fails if the tests still pass. Takes minutes; the report goes to `.run/mutation/` |
 | `make prereqs` | Checks that the tools you need are installed |
 | `make release` | Prepares and commits a release on a branch. Needs `VERSION=X.Y.Z` |
 | `make release-dry-run` | Previews `make release`. Needs `VERSION=X.Y.Z` |
@@ -202,7 +204,7 @@ A hook Job updates the password, and that user has to sign in again everywhere. 
 | `RELEASING.md` | How to cut a release and how consumers use it. |
 | `renovate.json` | [Renovate](https://docs.renovatebot.com) configuration. It proposes bumps of image tags and digests and of the metrics-server chart; `make e2e` decides. |
 | `scripts/` | What each `make` command runs, and helpers in `scripts/lib/`. |
-| `tests/` | Offline checks: `test_chart.py` (chart rendering and schema), `test_platform_contract.py` (labels, Pod Security and release files), `test_readme_pins.py` (README image pins), `test_release.py` (release tooling), `test_scripts.py` (scripts) and `test_tooling.py` (`make help`, `make prereqs` and the README tables). |
+| `tests/` | Offline checks: `test_chart.py` (chart rendering and schema), `test_platform_contract.py` (labels, Pod Security and release files), `test_readme_pins.py` (README image pins), `test_release.py` (release tooling), `test_scripts.py` (scripts), `test_tooling.py` (`make help`, `make prereqs`, the README tables and the mutation tool) and `test_wiring.py` (names, ports and Secret keys shared between files). |
 | `VERSION` | The version of record. It must equal the chart `version`. |
 
 ## Chart switches
