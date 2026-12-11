@@ -267,6 +267,44 @@ spec:
             - port: {{ $.Values.llmEgressPort | quote }}
               protocol: TCP
     {{- end }}
+{{- if .Values.oidc.enabled }}
+---
+# Web alone reads the issuer's discovery document and keys and redeems codes.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-oidc-egress
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: web
+  egress:
+    {{- with .Values.oidc.inClusterIssuer }}
+    {{- if .namespace }}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .namespace | quote }}
+            {{- with .podLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      toPorts:
+        - ports: [{port: {{ .port | quote }}, protocol: TCP}]
+    {{- else }}
+    - toFQDNs:
+        - matchName: {{ include "langfuse.oidcHost" $ | quote }}
+      toPorts:
+        - ports: [{port: {{ include "langfuse.oidcPort" $ | quote }}, protocol: TCP}]
+    {{- end }}
+    {{- end }}
+{{- end }}
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

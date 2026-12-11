@@ -168,6 +168,64 @@
         }
       },
       "additionalProperties": true
+    },
+    "oidc": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string",
+          "pattern": "(^| )openid( |$)"
+        },
+        "clientAuthMethod": {
+          "type": "string",
+          "enum": [
+            "client_secret_basic",
+            "client_secret_post"
+          ]
+        },
+        "fetchUserinfo": {
+          "type": "boolean"
+        },
+        "allowAccountLinking": {
+          "type": "boolean"
+        },
+        "disablePasswordLogin": {
+          "type": "boolean"
+        },
+        "inClusterIssuer": {
+          "type": "object",
+          "properties": {
+            "namespace": {
+              "type": "string"
+            },
+            "podLabels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": true,

@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `oidc`, off by default: sign-in through one generic OpenID Connect provider (`AUTH_CUSTOM_*`), with the client secret read from `oidc-client-secret` in the Secret and an egress policy from web to the issuer, external or in the cluster. Account linking by email and turning password sign-in off are separate switches, both off. Sign-up stays off. With `oidc` off, the rendered manifests do not change.
 - `make mutation` and `make mutation-execute`, which change the release, pin and install scripts one operator at a time in a throwaway copy and report any change the tests do not notice.
 
 ### Changed

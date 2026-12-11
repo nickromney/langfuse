@@ -162,6 +162,29 @@ but the network blocks fails as a timeout, so the two lists stay joined.
 {{- $hosts | uniq | toJson -}}
 {{- end -}}
 
+{{/* The OIDC issuer. Plain HTTP would expose the client secret, so only an in-cluster issuer may use it. */}}
+{{- define "langfuse.oidcIssuer" -}}
+{{- $issuer := required "oidc.issuer is required when oidc.enabled" .Values.oidc.issuer -}}
+{{- if not (regexMatch "^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?(/[^?#]*)?$" $issuer) -}}
+{{- fail (printf "oidc.issuer %q must be an http(s) URL without a query or fragment" $issuer) -}}
+{{- end -}}
+{{- if and (hasPrefix "http://" $issuer) (not .Values.oidc.inClusterIssuer.namespace) -}}
+{{- fail (printf "oidc.issuer %q must use https unless oidc.inClusterIssuer.namespace is set" $issuer) -}}
+{{- end -}}
+{{- $issuer -}}
+{{- end -}}
+
+{{- define "langfuse.oidcHost" -}}
+{{- $url := urlParse (include "langfuse.oidcIssuer" .) -}}
+{{- splitList ":" $url.host | first -}}
+{{- end -}}
+
+{{- define "langfuse.oidcPort" -}}
+{{- $url := urlParse (include "langfuse.oidcIssuer" .) -}}
+{{- $parts := splitList ":" $url.host -}}
+{{- if gt (len $parts) 1 -}}{{ last $parts }}{{- else if eq $url.scheme "http" -}}80{{- else -}}443{{- end -}}
+{{- end -}}
+
 {{- define "langfuse.scheduling" -}}
 {{- with .Values.nodeSelector }}
 nodeSelector:

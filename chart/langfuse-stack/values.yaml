@@ -55,6 +55,8 @@ secretKeys:
   s3SecretAccessKey: s3-secret-access-key
   initUserPassword: init-user-password
   initProjectSecretKey: init-project-secret-key
+  # oidc.enabled only: the client secret the identity provider issued.
+  oidcClientSecret: oidc-client-secret
 
 postgres:
   # inCluster: a single PostgreSQL pod in this release. Ephemeral by default;
@@ -113,6 +115,38 @@ init:
   # upgrade instead: change the Secret, then run `helm upgrade`. A change ends
   # the user's open sessions. The Secret wins over a password set in Langfuse.
   syncUserPassword: false
+
+# Single sign-on through one generic OpenID Connect provider (AUTH_CUSTOM_*).
+# Register <publicUrl>/api/auth/callback/custom as the redirect URI. Sign-up
+# stays off, which also refuses a first-time SSO user: create the account
+# first, then turn on allowAccountLinking so the sign-in finds it by email.
+oidc:
+  enabled: false
+  # The label on the sign-in button.
+  name: SSO
+  # Exactly the `issuer` in the provider's discovery document. Browsers and
+  # the web pod both use it, so it must resolve and answer for both.
+  issuer: ""
+  clientId: ""
+  scope: openid email profile
+  # client_secret_basic or client_secret_post.
+  clientAuthMethod: client_secret_basic
+  # Read email and name from the userinfo endpoint, for a provider that leaves
+  # them out of the ID token.
+  fetchUserinfo: false
+  # Sign in to the existing account with the same email address. Safe only
+  # when the provider verifies addresses: anyone who can make it assert an
+  # address gets that person's Langfuse account.
+  allowAccountLinking: false
+  # Turn password sign-in off. Prove SSO works first, or nobody can sign in.
+  disablePasswordLogin: false
+  # Network policy for a provider in this cluster; leave namespace empty for
+  # an external one, which is reached at the issuer's host and port.
+  inClusterIssuer:
+    namespace: ""
+    podLabels: {}
+    # The container port, not the Service port.
+    port: 5556
 
 # Hostname Langfuse's LLM-connection API may call (it blocks internal hosts
 # otherwise). Empty disables the setting.

@@ -91,6 +91,9 @@ spec:
             {{- include "langfuse.secretEnv" (dict "root" $ "name" "NEXTAUTH_SECRET" "key" $k.nextauthSecret) | nindent 12 }}
             {{- include "langfuse.secretEnv" (dict "root" $ "name" "LANGFUSE_INIT_USER_PASSWORD" "key" $k.initUserPassword) | nindent 12 }}
             {{- include "langfuse.secretEnv" (dict "root" $ "name" "LANGFUSE_INIT_PROJECT_SECRET_KEY" "key" $k.initProjectSecretKey) | nindent 12 }}
+            {{- if $.Values.oidc.enabled }}
+            {{- include "langfuse.secretEnv" (dict "root" $ "name" "AUTH_CUSTOM_CLIENT_SECRET" "key" $k.oidcClientSecret) | nindent 12 }}
+            {{- end }}
             {{- end }}
           startupProbe:
             httpGet:

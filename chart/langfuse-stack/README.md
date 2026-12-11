@@ -24,6 +24,7 @@ Create `existingSecret` in the release namespace. The names below are the defaul
 | `s3-secret-access-key` | S3 | Secret access key |
 | `init-user-password` | Always | First user's password, at least 8 characters. Read once, when the user is created, unless `init.syncUserPassword` is on; then it is applied on every install and upgrade, and must be at most 72 bytes |
 | `init-project-secret-key` | Always | Initial project secret key |
+| `oidc-client-secret` | `oidc.enabled` | Client secret issued by the identity provider |
 
 ## Values and services
 
@@ -59,6 +60,17 @@ The Kubernetes flavour installs namespace default deny, DNS egress, unrestricted
 | web and worker | Redis or Valkey | 6379 TCP in cluster, configured port externally |
 | web and worker | S3 or Azure Blob | 8333 TCP in cluster, endpoint port externally (usually 443) |
 | web and worker | Configured LLM hosts | `llmEgressPort` TCP |
+| web | OIDC issuer, when `oidc.enabled` | the issuer URL's port externally (usually 443), or `oidc.inClusterIssuer.port` TCP |
+
+## Single sign-on
+
+`oidc.enabled` adds one generic OpenID Connect provider to the sign-in page. Set `oidc.issuer` and `oidc.clientId`, put the client secret in the Secret under `oidc-client-secret`, and register `<publicUrl>/api/auth/callback/custom` with the provider.
+
+- **One issuer URL for two callers.** The browser follows it and the web pod calls its discovery, token and key endpoints. Both must reach the same URL, and nothing in front of it may demand a sign-in from the web pod.
+- **Accounts come first.** Sign-up stays off, and Langfuse applies that to SSO too: a first-time user with no account is refused. Create the account, then set `oidc.allowAccountLinking` so the sign-in finds it by email.
+- **Linking trusts the provider.** Langfuse does not check `email_verified`. Turn linking on only for a provider that verifies addresses or whose addresses you assign.
+- **Passwords stay on** until `oidc.disablePasswordLogin`. Prove an SSO sign-in first.
+- A provider that leaves `email` out of the ID token needs `oidc.fetchUserinfo`.
 
 ## Pod Security
 

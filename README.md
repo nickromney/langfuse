@@ -221,6 +221,7 @@ A hook Job updates the password, and that user has to sign in again everywhere. 
 | `networkPolicy.flavor` | `kubernetes`, `cilium` or `none` |
 | `objectStorage.inCluster.enabled` | Runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) (`mini` mode, S3 on port 8333) as an in-cluster S3 store. It creates its own bucket from the configured bucket name and defaults its own endpoint (`http://langfuse-object-store:8333`); any other endpoint value fails the render. Data is on an `emptyDir`. For kind only. |
 | `objectStorage.mode` | `s3` or `azureBlob` |
+| `oidc.enabled` | Off by default. Adds one generic OpenID Connect provider to the sign-in page, and lets web reach the issuer. See [Single sign-on](chart/langfuse-stack/README.md#single-sign-on). |
 | `postgres.mode` | `inCluster` or `external` |
 | `redis.engine` | `redis` or `valkey` (in-cluster only) |
 | `redis.mode` | `inCluster` or `external` (`redis.port` defaults to 6379) |
