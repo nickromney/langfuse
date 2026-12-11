@@ -239,7 +239,8 @@ store() {{
 
     def test_creates_every_key_the_chart_reads_and_prints_none(self):
         runtime = self.create()
-        self.assertEqual(sorted(runtime), sorted(self.values['secretKeys'].values()))
+        # oidc-client-secret comes from an identity provider, which the kind proof does not run.
+        self.assertEqual(sorted([*runtime, 'oidc-client-secret']), sorted(self.values['secretKeys'].values()))
         for key, value in runtime.items():
             if key == 'database-url':
                 self.assertEqual(value, f'postgresql://langfuse:{runtime["postgres-password"]}@langfuse-postgres:5432/langfuse')

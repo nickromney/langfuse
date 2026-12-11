@@ -4,6 +4,8 @@ import re
 import subprocess
 import unittest
 
+from test_platform_contract import yaml_docs
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -181,6 +183,77 @@ const run = async (user, password) => {
 """
         result = subprocess.run(['node', '-e', script], cwd=ROOT, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class OidcTests(unittest.TestCase):
+    ON = ('--set', 'oidc.enabled=true', '--set', 'oidc.issuer=https://id.example/tenant', '--set', 'oidc.clientId=client-1')
+    INSIDE = ('--set', 'oidc.inClusterIssuer.namespace=idp', '--set', 'oidc.inClusterIssuer.podLabels.app=idp')
+
+    def objects(self, *args):
+        result = render(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return {(o['kind'], o['metadata']['name']): o for o in yaml_docs(result.stdout)}
+
+    def test_off_by_default(self):
+        for flavor in ('kubernetes', 'cilium', 'none'):
+            out = render('--set', f'networkPolicy.flavor={flavor}').stdout
+            for text in ('AUTH_CUSTOM', 'AUTH_DISABLE_USERNAME_PASSWORD', 'oidc'):
+                self.assertNotIn(text, out)
+
+    def test_settings_reach_web_and_the_secret_is_only_referenced(self):
+        objects = self.objects(*self.ON)
+        env = objects['ConfigMap', 'langfuse-env']['data']
+        self.assertEqual({k: v for k, v in env.items() if k.startswith('AUTH_')}, {
+            'AUTH_DISABLE_SIGNUP': 'true', 'AUTH_DISABLE_USERNAME_PASSWORD': 'false',
+            'AUTH_CUSTOM_NAME': 'SSO', 'AUTH_CUSTOM_ISSUER': 'https://id.example/tenant',
+            'AUTH_CUSTOM_CLIENT_ID': 'client-1', 'AUTH_CUSTOM_SCOPE': 'openid email profile',
+            'AUTH_CUSTOM_CLIENT_AUTH_METHOD': 'client_secret_basic', 'AUTH_CUSTOM_FETCH_USERINFO': 'false',
+            'AUTH_CUSTOM_ALLOW_ACCOUNT_LINKING': 'false'})
+        for name, expected in (('web', 1), ('worker', 0)):
+            container = objects['Deployment', f'langfuse-{name}']['spec']['template']['spec']['containers'][0]
+            refs = [e['valueFrom']['secretKeyRef'] for e in container['env'] if e['name'] == 'AUTH_CUSTOM_CLIENT_SECRET']
+            self.assertEqual([(r['name'], r['key']) for r in refs], [('langfuse-runtime', 'oidc-client-secret')] * expected)
+
+    def test_switches(self):
+        env = self.objects(*self.ON, '--set', 'oidc.allowAccountLinking=true', '--set', 'oidc.disablePasswordLogin=true')['ConfigMap', 'langfuse-env']['data']
+        self.assertEqual((env['AUTH_CUSTOM_ALLOW_ACCOUNT_LINKING'], env['AUTH_DISABLE_USERNAME_PASSWORD'], env['AUTH_DISABLE_SIGNUP']), ('true',) * 3)
+
+    def test_egress_to_the_issuer_from_web_only(self):
+        web = {'app.kubernetes.io/name': 'langfuse', 'app.kubernetes.io/component': 'web'}
+        tcp = lambda port: [{'port': port, 'protocol': 'TCP'}]
+        spec = lambda kind, *args: self.objects(*self.ON, *args)[kind, 'langfuse-oidc-egress']['spec']
+        cilium = ('--set', 'networkPolicy.flavor=cilium')
+        self.assertEqual(spec('CiliumNetworkPolicy', *cilium), {'endpointSelector': {'matchLabels': web}, 'egress': [
+            {'toFQDNs': [{'matchName': 'id.example'}], 'toPorts': [{'ports': tcp('443')}]}]})
+        self.assertEqual(spec('CiliumNetworkPolicy', *cilium, *self.INSIDE)['egress'], [
+            {'toEndpoints': [{'matchLabels': {'k8s:io.kubernetes.pod.namespace': 'idp', 'app': 'idp'}}], 'toPorts': [{'ports': tcp('5556')}]}])
+        plain = spec('NetworkPolicy')
+        self.assertEqual(plain['podSelector'], {'matchLabels': web})
+        self.assertEqual(plain['egress'][0]['ports'], tcp(443))
+        self.assertIn('10.0.0.0/8', plain['egress'][0]['to'][0]['ipBlock']['except'])
+        self.assertEqual(spec('NetworkPolicy', *self.INSIDE)['egress'], [
+            {'to': [{'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'idp'}}, 'podSelector': {'matchLabels': {'app': 'idp'}}}], 'ports': tcp(5556)}])
+        port = ('--set', 'oidc.issuer=https://id.example:8443/tenant')
+        self.assertEqual(spec('CiliumNetworkPolicy', *cilium, *port)['egress'][0]['toPorts'], [{'ports': tcp('8443')}])
+        self.assertNotIn('langfuse-oidc-egress', render(*self.ON, '--set', 'networkPolicy.flavor=none').stdout)
+
+    def test_refused_settings(self):
+        for message, args in (
+            ('oidc.issuer is required', ('--set', 'oidc.issuer=')),
+            ('oidc.clientId is required', ('--set', 'oidc.clientId=')),
+            ('oidc.name is required', ('--set', 'oidc.name=')),
+            ('must be an http(s) URL', ('--set', 'oidc.issuer=id.example')),
+            ('must use https', ('--set', 'oidc.issuer=http://id.example')),
+            ('/oidc/scope', ('--set', 'oidc.scope=email')),
+            ('/oidc/clientAuthMethod', ('--set', 'oidc.clientAuthMethod=none')),
+            ('/oidc/allowAccountLinking', ('--set', 'oidc.allowAccountLinking=yes')),
+            ('allowLinking', ('--set', 'oidc.allowLinking=true')),
+        ):
+            with self.subTest(message=message):
+                result = render(*self.ON, *args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+        self.assertEqual(render(*self.ON, *self.INSIDE, '--set', 'oidc.issuer=http://idp.idp.svc:5556').returncode, 0)
 
 
 class ConsumerCompatibilityTests(unittest.TestCase):
