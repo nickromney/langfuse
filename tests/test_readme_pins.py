@@ -38,7 +38,7 @@ def chart_images():
 
 def manifest_images(relative):
     text = (ROOT / relative).read_text()
-    return [(relative, ref) for ref in re.findall(r'^\s*image: (\S+)', text, re.MULTILINE)]
+    return [(relative, ref) for ref in re.findall(r'^\s*(?:- )?image: (\S+)', text, re.MULTILINE)]
 
 
 def dockerfile_images(relative):

@@ -4,16 +4,18 @@ import pathlib
 import re
 import sys
 
+import version_of_record
+
 values = pathlib.Path('chart/langfuse-stack/values.yaml').read_text()
 chart = pathlib.Path('chart/langfuse-stack/Chart.yaml').read_text()
-version = pathlib.Path('VERSION').read_text().strip()
-chart_version = re.search(r'^version: (\S+)$', chart, re.MULTILINE)
-if not chart_version or version != chart_version.group(1):
-    sys.exit('VERSION does not match Chart.yaml version')
-image_section = values.split('images:', 1)[1].split('\n\n', 1)[0]
+try:
+    version = version_of_record.read()
+except (ValueError, OSError) as error:
+    sys.exit(str(error))
+image_section = values.split('images:', 1)[1].split('\n\n')[0]
 images = re.findall(r'^  [A-Za-z][A-Za-z0-9]*: (\S+)', image_section, re.MULTILINE)
 for path in ('deploy/kind/otel-collector.yaml', 'kind/cluster.yaml'):
-    images.extend(re.findall(r'^\s*image: (\S+)', pathlib.Path(path).read_text(), re.MULTILINE))
+    images.extend(re.findall(r'^\s*(?:- )?image: (\S+)', pathlib.Path(path).read_text(), re.MULTILINE))
 
 pin = re.compile(r':v?[0-9]+(?:\.[0-9]+)+(?:-[a-zA-Z0-9.-]+)?@sha256:[0-9a-f]{64}$')
 errors = [image for image in images if not pin.search(image)]
@@ -25,7 +27,7 @@ for dockerfile in sorted(pathlib.Path('apps').glob('*/Dockerfile')):
 app_version = re.search(r'^appVersion: "([^"]+)"', chart, re.MULTILINE).group(1)
 for name in ('web', 'worker'):
     image = re.search(rf'^  {name}: (\S+)', image_section, re.MULTILINE).group(1)
-    if not image.split('@', 1)[0].endswith(':' + app_version):
+    if not image.split('@')[0].endswith(':' + app_version):
         errors.append(f'{name} does not match appVersion')
 if errors:
     print('Invalid versions:', ', '.join(errors), file=sys.stderr)

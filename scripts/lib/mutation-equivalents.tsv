@@ -1,0 +1,8 @@
+# Mutants that no test could tell from the original: ID<TAB>reason. scripts/mutation-test.py prints the IDs.
+scripts/common.sh:EXIT_CODE:89ed6c93:1	Unreachable: CONTEXT is built as kind-$CLUSTER_NAME two lines above, so the check never fails. Kept in case that line is ever edited.
+scripts/lib/check_login.py:BOOLEAN:5fb63708:2	http.cookiejar never sends an expired cookie, so whether one is saved changes no request and no result.
+scripts/lib/check_login.py:BOOLEAN:a125feb2:2	http.cookiejar never sends an expired cookie, so whether one is loaded changes no request and no result.
+apps/otel-demo/otel_demo/main.py:BOOLEAN:425bae65:1	flush only decides when the line leaves the buffer; it is written on every exit path, and nothing reads it earlier.
+scripts/install.sh:BOOLEAN:8a5ff009:1	The last command before `exit 1`: if it fails, the script exits 1 either way, and nothing runs after it.
+scripts/install.sh:AND_OR:47e1efda:1	set -e ignores a failure on the left of &&, as it does one followed by || true, so the next line runs either way.
+scripts/install.sh:AND_OR:8a5ff009:1	set -e ignores a failure on the left of &&, as it does one followed by || true; exit 1 follows either way.

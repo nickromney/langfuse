@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 [[ $# == 2 && $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'usage: build-release-assets.sh VERSION OUTDIR' >&2; exit 1; }
 version=$1
 out=$2
-[[ "$version" == "$(cat VERSION)" && "$version" == "$(awk '/^version: / {print $2}' chart/langfuse-stack/Chart.yaml)" ]] || { echo 'Version does not match chart and VERSION' >&2; exit 1; }
+[[ "$version" == "$(python3 scripts/lib/version_of_record.py read 2>/dev/null)" ]] || { echo 'Version does not match chart and VERSION' >&2; exit 1; }
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 base="langfuse-stack-$version"
@@ -14,7 +14,7 @@ import re
 import sys
 from pathlib import Path
 text = Path('chart/langfuse-stack/values.yaml').read_text()
-block = text.split('images:\n', 1)[1].split('\n\n', 1)[0]
+block = text.split('images:\n', 1)[1].split('\n\n')[0]
 images = re.findall(r'^  [A-Za-z][A-Za-z0-9]*: (\S+)$', block, re.M)
 if not images:
     raise ValueError('No images found')

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck source=scripts/common.sh
 source "$(dirname "$0")/common.sh"
-if ! kind get clusters | grep -Fxq "$CLUSTER_NAME"; then
+if ! kind_cluster_exists; then
   kind create cluster --name "$CLUSTER_NAME" --config kind/cluster.yaml
 fi
 assert_local_kind
