@@ -318,3 +318,54 @@ migration that web version ships is applied.
     - name: tmp
       mountPath: /tmp
 {{- end -}}
+
+{{/* "true" when the user-password hook Job runs: for the first user's password, init.users, or both. */}}
+{{- define "langfuse.userHook" -}}
+{{- if or .Values.init.syncUserPassword .Values.init.users }}true{{ end -}}
+{{- end -}}
+
+{{/* The init.users container of the user-password hook Job. Passwords come from init.usersSecret, one key per listed user. */}}
+{{- define "langfuse.usersContainer" -}}
+- name: users
+  # The web image: it has the password hash and database libraries.
+  image: {{ include "langfuse.pinned" .Values.images.web }}
+  workingDir: /app/web
+  command:
+    - node
+    - -e
+    - |
+      {{- .Files.Get "files/sync-users.js" | nindent 6 }}
+  env:
+    - name: LANGFUSE_SYNC_USERS
+      value: run
+    - name: LANGFUSE_INIT_ORG_ID
+      value: {{ .Values.init.orgId | quote }}
+    - name: LANGFUSE_USERS
+      value: {{ toJson .Values.init.users | quote }}
+    {{- range $index, $user := .Values.init.users }}
+    {{- with $user.passwordKey }}
+    - name: LANGFUSE_USER_PASSWORD_{{ $index }}
+      valueFrom:
+        secretKeyRef:
+          name: {{ required "init.usersSecret is required when a user in init.users has a passwordKey" $.Values.init.usersSecret }}
+          key: {{ . }}
+    {{- end }}
+    {{- end }}
+    {{- include "langfuse.secretEnv" (dict "root" . "name" "DATABASE_URL" "key" .Values.secretKeys.databaseUrl) | nindent 4 }}
+  resources:
+    requests:
+      cpu: 10m
+      memory: 96Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    privileged: false
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  volumeMounts:
+    - name: tmp
+      mountPath: /tmp
+{{- end -}}

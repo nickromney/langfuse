@@ -184,6 +184,33 @@ Langfuse's "Forgot password" link needs email, which this chart does not set up,
 
 A hook Job updates the password, and that user has to sign in again everywhere. If the Job fails, the release fails. The Secret always wins: a password set in Langfuse itself is replaced at the next upgrade. Other users are not affected.
 
+### Managing a few users
+
+This needs a release later than 0.3.0, or this repository's own copy of the chart.
+
+Sign-up is off and creating users through an API needs an Enterprise licence, so for a handful of people without an identity provider, list them under `init.users`. Each install or upgrade runs the same hook Job, which creates any missing organization (by name) and user, and sets each listed role:
+
+```yaml
+init:
+  usersSecret: langfuse-users
+  users:
+    - {email: alice@example.test, name: Alice, organization: Demo, role: ADMIN, passwordKey: alice}
+    - {email: alice@example.test, organization: Research, role: VIEWER, passwordKey: alice}
+    - {email: bob@example.test, name: Bob, organization: Research, role: OWNER}
+```
+
+- Roles are `OWNER`, `ADMIN`, `MEMBER`, `VIEWER` and `NONE`. In open-source Langfuse an organization role covers every project in it. A person in two organizations has two entries.
+- `passwordKey` names a key in `usersSecret`, a Secret you create and fill from wherever you keep secrets. The chart creates no Secret. Use 8 characters or more, up to 72 bytes. A password is written only when the user is created or when it differs, and a change signs that user out everywhere.
+- Without a `passwordKey`, a new user gets no password, for an identity provider to sign them in, and an existing user's password is left alone.
+- Nothing is removed. Members of a listed organization who are not listed are logged and left alone; remove them in Langfuse.
+- A list that would leave an organization with no `OWNER` fails the release, as does a name shared by two organizations.
+- All changes are made in one database transaction, so a failure changes nothing.
+- The Job never prints a password.
+
+`usersSecret` is separate from `existingSecret` so that whoever manages logins needs no access to the database and encryption keys, and only the hook Job reads it. You can point it at `existingSecret` instead.
+
+The Job waits for Langfuse to make its own organization (`init.orgId`) first, so a listed organization of the same name is not made twice. With `init.syncUserPassword` on as well, the listed users are done first, then the first user's password. Langfuse keeps each organization role in two tables, and its database refuses a commit where they disagree; the Job writes both, as Langfuse 4.95 requires. Check this again when you move to a newer Langfuse.
+
 ## Layout
 
 | Path | Purpose |
@@ -214,6 +241,7 @@ A hook Job updates the password, and that user has to sign in again everywhere. 
 | `*.storageClassName` | Omitted from the claim when empty, so the cluster's default StorageClass applies. Set it only to pick a specific class. |
 | `bootstrap.enabled` | Off by default. When on, a post-install and post-upgrade hook Job sends one OTLP span and reads it back; a failure fails the release. |
 | `init.syncUserPassword` | Off by default. When on, a post-install and post-upgrade hook Job sets the first user's password from the Secret. See [Changing the password](#changing-the-password). |
+| `init.users`, `init.usersSecret` | Empty by default. When set, the same hook Job creates the listed organizations and users, sets their roles, and sets passwords from `usersSecret`. See [Managing a few users](#managing-a-few-users). |
 | `network.externalPostgresCidrs`, `network.externalRedisCidrs` | CIDRs for external PostgreSQL and Redis. `externalPostgresCidrs` is required by the Cilium flavour in external mode. The Kubernetes flavour opens each listed CIDR on the database or Redis port. |
 | `network.webIngressFromCIDRs` | CIDRs of a gateway outside the cluster. They reach the TLS proxy when `webTls.enabled`, and web on port 3000 otherwise. |
 | `networkPolicy.allowedClientNamespaces` | Namespaces whose pods may reach web on port 3000. |

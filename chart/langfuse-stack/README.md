@@ -26,6 +26,8 @@ Create `existingSecret` in the release namespace. The names below are the defaul
 | `init-project-secret-key` | Always | Initial project secret key |
 | `oidc-client-secret` | `oidc.enabled` | Client secret issued by the identity provider |
 
+With `init.users`, each `passwordKey` is a key in a second Secret, `init.usersSecret`, which you also create. Only the hook Job reads it. Each password is at least 8 characters and at most 72 bytes.
+
 ## Values and services
 
 `postgres.mode` and `redis.mode` select `inCluster` or `external`; `redis.engine` selects `redis` or `valkey`. `objectStorage.mode` selects `s3` or `azureBlob`; `objectStorage.inCluster.enabled` enables the S3-compatible proof store. Persistence can be enabled for PostgreSQL and Redis. `webTls.enabled` adds a TLS proxy and requires `webTls.secretName`. `bootstrap.enabled` adds the post-install smoke Job. `networkPolicy.flavor` selects `kubernetes`, `cilium` or `none`. Configure external hosts, CIDRs, LLM egress and allowed client namespaces to match your environment. See `values.yaml` and the schema for the complete values and pinned image list; release assets also include a complete image inventory.
@@ -56,7 +58,7 @@ The Kubernetes flavour installs namespace default deny, DNS egress, unrestricted
 | kubelet/host | worker health | 3030 TCP |
 | kubelet/host | ClickHouse health, Redis health | 8123, 6379 TCP |
 | web and worker | ClickHouse | 8123 and 9000 TCP |
-| web, worker and the `init.syncUserPassword` Job | PostgreSQL | 5432 TCP in cluster, configured port externally |
+| web, worker and the user-password Job (`init.syncUserPassword` or `init.users`) | PostgreSQL | 5432 TCP in cluster, configured port externally |
 | web and worker | Redis or Valkey | 6379 TCP in cluster, configured port externally |
 | web and worker | S3 or Azure Blob | 8333 TCP in cluster, endpoint port externally (usually 443) |
 | web and worker | Configured LLM hosts | `llmEgressPort` TCP |
