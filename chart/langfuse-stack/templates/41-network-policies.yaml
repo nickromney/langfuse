@@ -178,7 +178,7 @@ spec:
     {{- end }}
     {{- end }}
 {{- end }}
-{{- if and .Values.init.syncUserPassword (eq .Values.postgres.mode "external") }}
+{{- if and (include "langfuse.userHook" .) (eq .Values.postgres.mode "external") }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -216,7 +216,7 @@ spec:
   (dict "component" "web" "sources" (list "bootstrap" "web-tls") "ports" (list 3000))
   (dict "component" "clickhouse" "sources" (list "web" "worker") "ports" (list 8123 9000)) }}
 {{- if include "langfuse.postgresInCluster" . }}
-{{- $targets = append $targets (dict "component" "postgres" "sources" (ternary (list "web" "worker" "user-password") (list "web" "worker") .Values.init.syncUserPassword) "ports" (list 5432)) }}
+{{- $targets = append $targets (dict "component" "postgres" "sources" (ternary (list "web" "worker" "user-password") (list "web" "worker") (include "langfuse.userHook" . | eq "true")) "ports" (list 5432)) }}
 {{- end }}
 {{- if include "langfuse.redisInCluster" . }}
 {{- $targets = append $targets (dict "component" "redis" "sources" (list "web" "worker") "ports" (list 6379)) }}

@@ -115,6 +115,24 @@ init:
   # upgrade instead: change the Secret, then run `helm upgrade`. A change ends
   # the user's open sessions. The Secret wins over a password set in Langfuse.
   syncUserPassword: false
+  # A short list of users to keep in place, by email. Each install and upgrade
+  # creates any missing organization (by name) and user, and sets the role. A
+  # person in two organizations has two entries. Roles: OWNER, ADMIN, MEMBER,
+  # VIEWER, NONE. Nobody is removed: members not listed are only logged, and a
+  # list that would leave an organization with no OWNER fails the release.
+  #   - email: alice@example.test
+  #     name: Alice
+  #     organization: Demo
+  #     role: ADMIN
+  #     passwordKey: alice-password
+  # passwordKey names a key in usersSecret. Without one, a new user gets no
+  # password (an identity provider signs them in) and an existing one keeps
+  # theirs. With one, the user gets that password, and a change ends their
+  # open sessions. 8 characters or more, up to 72 bytes.
+  users: []
+  # A Secret you create, read only by the hook Job. Required when a user has a
+  # passwordKey. It may be existingSecret, but then web and the worker share it.
+  usersSecret: ""
 
 # Single sign-on through one generic OpenID Connect provider (AUTH_CUSTOM_*).
 # Register <publicUrl>/api/auth/callback/custom as the redirect URI. Sign-up

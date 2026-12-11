@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - `oidc`, off by default: sign-in through one generic OpenID Connect provider (`AUTH_CUSTOM_*`), with the client secret read from `oidc-client-secret` in the Secret and an egress policy from web to the issuer, external or in the cluster. Account linking by email and turning password sign-in off are separate switches, both off. Sign-up stays off. With `oidc` off, the rendered manifests do not change.
+- `init.users` and `init.usersSecret`, empty by default. The user-password hook Job creates the listed organizations and users, sets their roles, and sets the passwords named by `passwordKey` from a Secret you create, in one transaction. It removes nobody, refuses a list that would leave an organization with no OWNER, signs out a user whose password changes, and never prints a password. With the list empty the chart renders as before.
 - `make mutation` and `make mutation-execute`, which change the release, pin and install scripts one operator at a time in a throwaway copy and report any change the tests do not notice.
 
 ### Changed

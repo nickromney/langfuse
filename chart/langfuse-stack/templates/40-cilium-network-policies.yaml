@@ -398,7 +398,7 @@ spec:
         - matchExpressions:
             - key: app.kubernetes.io/component
               operator: In
-              values: ["web", "worker"{{ if .Values.init.syncUserPassword }}, "user-password"{{ end }}]
+              values: ["web", "worker"{{ if include "langfuse.userHook" . }}, "user-password"{{ end }}]
       toPorts:
         - ports:
             - port: "5432"
@@ -428,7 +428,7 @@ spec:
         - ports:
             - port: "3030"
               protocol: TCP
-{{- if .Values.init.syncUserPassword }}
+{{- if include "langfuse.userHook" . }}
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

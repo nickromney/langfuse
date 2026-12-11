@@ -165,6 +165,47 @@
       "properties": {
         "syncUserPassword": {
           "type": "boolean"
+        },
+        "users": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "email",
+              "organization",
+              "role"
+            ],
+            "properties": {
+              "email": {
+                "type": "string",
+                "pattern": "^[^@\\s]+@[^@\\s]+$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "organization": {
+                "type": "string",
+                "minLength": 1
+              },
+              "role": {
+                "enum": [
+                  "OWNER",
+                  "ADMIN",
+                  "MEMBER",
+                  "VIEWER",
+                  "NONE"
+                ]
+              },
+              "passwordKey": {
+                "type": "string",
+                "pattern": "^[-._a-zA-Z0-9]+$"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "usersSecret": {
+          "type": "string"
         }
       },
       "additionalProperties": true
