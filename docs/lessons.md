@@ -102,6 +102,13 @@ Verified by: `tests/test_platform_contract.py` (`test_lessons_the_chart_acts_on`
 - **Cause.** The Langfuse encryption key is 64 hex characters. If every character is a digit, YAML parses it as a number.
 - **What the chart does.** The chart creates no Secret. `scripts/create-secret.sh` writes values from files, so nothing is parsed as YAML. If you write Secret manifests yourself, quote the key.
 
+### Project keys need their prefixes
+
+- **Symptom.** `langfuse-web` runs but never becomes ready, and its health endpoint returns 500. The log says `Invalid environment variables` and names `LANGFUSE_INIT_PROJECT_SECRET_KEY` or `LANGFUSE_INIT_PROJECT_PUBLIC_KEY`.
+- **Cause.** From a release after 4.95 and no later than 4.99, Langfuse requires the first project's keys to start with `sk-lf-` and `pk-lf-`. Earlier releases accepted any string.
+- **What the chart does.** The values schema rejects an `init.projectPublicKey` without `pk-lf-`. The chart cannot see the secret key; `scripts/create-secret.sh` generates it with `sk-lf-`.
+- **Replacing a key.** Langfuse stores the pair only when the public key is new to it. If you change only the secret key, Langfuse starts but the new key does not work. Set a new `init.projectPublicKey` and a new `init-project-secret-key` together, upgrade, move your clients to the new pair, then delete the old key in the Langfuse UI.
+
 ### One canonical `NEXTAUTH_URL`
 
 - **Symptom.** Sign-in redirects fail or loop when the UI is reachable on more than one hostname.

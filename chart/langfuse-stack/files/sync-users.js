@@ -55,7 +55,7 @@ function readUsers(list, env) {
   return [...people.values()];
 }
 
-// Langfuse 4.95 keeps an organization role twice: in organization_memberships
+// Langfuse 4.99 keeps an organization role twice: in organization_memberships
 // and as an untagged, permanent role assignment. A deferred trigger refuses a
 // commit where they disagree, so both change together. Insert triggers fill the
 // legacy columns. Recheck after a Langfuse upgrade.

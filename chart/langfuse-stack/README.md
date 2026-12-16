@@ -23,7 +23,7 @@ Create `existingSecret` in the release namespace. The names below are the defaul
 | `s3-access-key-id` | S3 | Access key ID |
 | `s3-secret-access-key` | S3 | Secret access key |
 | `init-user-password` | Always | First user's password, at least 8 characters. Read once, when the user is created, unless `init.syncUserPassword` is on; then it is applied on every install and upgrade, and must be at most 72 bytes |
-| `init-project-secret-key` | Always | Initial project secret key |
+| `init-project-secret-key` | Always | Initial project secret key. Must start with `sk-lf-`, or Langfuse does not start. Stored once, with `init.projectPublicKey`; see [the lesson](https://github.com/nickromney/langfuse/blob/main/docs/lessons.md#project-keys-need-their-prefixes) before you change it |
 | `oidc-client-secret` | `oidc.enabled` | Client secret issued by the identity provider |
 
 With `init.users`, each `passwordKey` is a key in a second Secret, `init.usersSecret`, which you also create. Only the hook Job reads it. Each password is at least 8 characters and at most 72 bytes.

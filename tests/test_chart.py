@@ -320,7 +320,7 @@ const { readUsers, syncUsers, redact } = require('./chart/langfuse-stack/files/s
 // bcryptjs throws when the hash is not a string.
 const bcrypt = { compare: async (p, h) => { assert.equal(typeof h, 'string'); return h === `hash:${p}`; }, hash: async (p, cost) => { assert.equal(cost, 12); return `hash:${p}`; } };
 const where = (row, w) => Object.entries(w).every(([k, v]) => v && typeof v === 'object' && 'in' in v ? v.in.includes(row[k]) : row[k] === v);
-// The tables the hook writes, and the commit check Langfuse 4.95 makes.
+// The tables the hook writes, and the commit check Langfuse 4.99 makes.
 function database() {
   const t = { orgs: [], users: [], members: [], assignments: [] };
   let n = 0;
@@ -465,7 +465,7 @@ class ConsumerCompatibilityTests(unittest.TestCase):
 
     def test_schema_and_extension(self):
         for value in ('objectStorage.mode=bad', 'postgres.mode=bad', 'redis.mode=bad',
-                      'redis.engine=bad', 'networkPolicy.flavor=bad', 'webTls.enabled=wrong', 'init.syncUserPassword=wrong',
+                      'redis.engine=bad', 'networkPolicy.flavor=bad', 'webTls.enabled=wrong', 'init.syncUserPassword=wrong', 'init.projectPublicKey=demo',
                       'network.webIngressFromCIDRs=wrong'):
             self.assertNotEqual(render('--set', value).returncode, 0, value)
         self.assertEqual(render('--set', 'chartChecksum=legacy').returncode, 0)
