@@ -162,6 +162,29 @@ but the network blocks fails as a timeout, so the two lists stay joined.
 {{- $hosts | uniq | toJson -}}
 {{- end -}}
 
+{{/* The OIDC issuer. Plain HTTP would expose the client secret, so only an in-cluster issuer may use it. */}}
+{{- define "langfuse.oidcIssuer" -}}
+{{- $issuer := required "oidc.issuer is required when oidc.enabled" .Values.oidc.issuer -}}
+{{- if not (regexMatch "^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?(/[^?#]*)?$" $issuer) -}}
+{{- fail (printf "oidc.issuer %q must be an http(s) URL without a query or fragment" $issuer) -}}
+{{- end -}}
+{{- if and (hasPrefix "http://" $issuer) (not .Values.oidc.inClusterIssuer.namespace) -}}
+{{- fail (printf "oidc.issuer %q must use https unless oidc.inClusterIssuer.namespace is set" $issuer) -}}
+{{- end -}}
+{{- $issuer -}}
+{{- end -}}
+
+{{- define "langfuse.oidcHost" -}}
+{{- $url := urlParse (include "langfuse.oidcIssuer" .) -}}
+{{- splitList ":" $url.host | first -}}
+{{- end -}}
+
+{{- define "langfuse.oidcPort" -}}
+{{- $url := urlParse (include "langfuse.oidcIssuer" .) -}}
+{{- $parts := splitList ":" $url.host -}}
+{{- if gt (len $parts) 1 -}}{{ last $parts }}{{- else if eq $url.scheme "http" -}}80{{- else -}}443{{- end -}}
+{{- end -}}
+
 {{- define "langfuse.scheduling" -}}
 {{- with .Values.nodeSelector }}
 nodeSelector:
@@ -287,6 +310,57 @@ migration that web version ships is applied.
     runAsNonRoot: true
     runAsUser: 65532
     runAsGroup: 65532
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  volumeMounts:
+    - name: tmp
+      mountPath: /tmp
+{{- end -}}
+
+{{/* "true" when the user-password hook Job runs: for the first user's password, init.users, or both. */}}
+{{- define "langfuse.userHook" -}}
+{{- if or .Values.init.syncUserPassword .Values.init.users }}true{{ end -}}
+{{- end -}}
+
+{{/* The init.users container of the user-password hook Job. Passwords come from init.usersSecret, one key per listed user. */}}
+{{- define "langfuse.usersContainer" -}}
+- name: users
+  # The web image: it has the password hash and database libraries.
+  image: {{ include "langfuse.pinned" .Values.images.web }}
+  workingDir: /app/web
+  command:
+    - node
+    - -e
+    - |
+      {{- .Files.Get "files/sync-users.js" | nindent 6 }}
+  env:
+    - name: LANGFUSE_SYNC_USERS
+      value: run
+    - name: LANGFUSE_INIT_ORG_ID
+      value: {{ .Values.init.orgId | quote }}
+    - name: LANGFUSE_USERS
+      value: {{ toJson .Values.init.users | quote }}
+    {{- range $index, $user := .Values.init.users }}
+    {{- with $user.passwordKey }}
+    - name: LANGFUSE_USER_PASSWORD_{{ $index }}
+      valueFrom:
+        secretKeyRef:
+          name: {{ required "init.usersSecret is required when a user in init.users has a passwordKey" $.Values.init.usersSecret }}
+          key: {{ . }}
+    {{- end }}
+    {{- end }}
+    {{- include "langfuse.secretEnv" (dict "root" . "name" "DATABASE_URL" "key" .Values.secretKeys.databaseUrl) | nindent 4 }}
+  resources:
+    requests:
+      cpu: 10m
+      memory: 96Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    privileged: false
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
     capabilities:

@@ -107,7 +107,8 @@ class WiringTests(unittest.TestCase):
         created = set(re.search(r'^keys=\(([^)]+)\)', self.secrets, re.M).group(1).split())
         self.assertIn('read_secret database-url > "$tmp/database-url"', self.secrets)
         created.add('database-url')
-        self.assertEqual(created, set(self.values['secretKeys'].values()))
+        # The kind proof runs no identity provider, so it has no client secret to create.
+        self.assertEqual(created | {'oidc-client-secret'}, set(self.values['secretKeys'].values()))
         name = self.values['existingSecret']
         self.assertIn(f'k -n langfuse create secret generic {name} "${{args[@]}}"', self.secrets)
         refs = secret_refs(self.chart)

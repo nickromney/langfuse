@@ -24,6 +24,9 @@ Create `existingSecret` in the release namespace. The names below are the defaul
 | `s3-secret-access-key` | S3 | Secret access key |
 | `init-user-password` | Always | First user's password, at least 8 characters. Read once, when the user is created, unless `init.syncUserPassword` is on; then it is applied on every install and upgrade, and must be at most 72 bytes |
 | `init-project-secret-key` | Always | Initial project secret key. Must start with `sk-lf-`, or Langfuse does not start. Stored once, with `init.projectPublicKey`; see [the lesson](https://github.com/nickromney/langfuse/blob/main/docs/lessons.md#project-keys-need-their-prefixes) before you change it |
+| `oidc-client-secret` | `oidc.enabled` | Client secret issued by the identity provider |
+
+With `init.users`, each `passwordKey` is a key in a second Secret, `init.usersSecret`, which you also create. Only the hook Job reads it. Each password is at least 8 characters and at most 72 bytes.
 
 ## Values and services
 
@@ -55,10 +58,21 @@ The Kubernetes flavour installs namespace default deny, DNS egress, unrestricted
 | kubelet/host | worker health | 3030 TCP |
 | kubelet/host | ClickHouse health, Redis health | 8123, 6379 TCP |
 | web and worker | ClickHouse | 8123 and 9000 TCP |
-| web, worker and the `init.syncUserPassword` Job | PostgreSQL | 5432 TCP in cluster, configured port externally |
+| web, worker and the user-password Job (`init.syncUserPassword` or `init.users`) | PostgreSQL | 5432 TCP in cluster, configured port externally |
 | web and worker | Redis or Valkey | 6379 TCP in cluster, configured port externally |
 | web and worker | S3 or Azure Blob | 8333 TCP in cluster, endpoint port externally (usually 443) |
 | web and worker | Configured LLM hosts | `llmEgressPort` TCP |
+| web | OIDC issuer, when `oidc.enabled` | the issuer URL's port externally (usually 443), or `oidc.inClusterIssuer.port` TCP |
+
+## Single sign-on
+
+`oidc.enabled` adds one generic OpenID Connect provider to the sign-in page. Set `oidc.issuer` and `oidc.clientId`, put the client secret in the Secret under `oidc-client-secret`, and register `<publicUrl>/api/auth/callback/custom` with the provider.
+
+- **One issuer URL for two callers.** The browser follows it and the web pod calls its discovery, token and key endpoints. Both must reach the same URL, and nothing in front of it may demand a sign-in from the web pod.
+- **Accounts come first.** Sign-up stays off, and Langfuse applies that to SSO too: a first-time user with no account is refused. Create the account, then set `oidc.allowAccountLinking` so the sign-in finds it by email.
+- **Linking trusts the provider.** Langfuse does not check `email_verified`. Turn linking on only for a provider that verifies addresses or whose addresses you assign.
+- **Passwords stay on** until `oidc.disablePasswordLogin`. Prove an SSO sign-in first.
+- A provider that leaves `email` out of the ID token needs `oidc.fetchUserinfo`.
 
 ## Pod Security
 

@@ -13,6 +13,18 @@ metadata:
 data:
   NEXTAUTH_URL: {{ .Values.publicUrl | quote }}
   AUTH_DISABLE_SIGNUP: "true"
+  {{- with .Values.oidc }}
+  {{- if .enabled }}
+  AUTH_CUSTOM_NAME: {{ required "oidc.name is required when oidc.enabled" .name | quote }}
+  AUTH_CUSTOM_ISSUER: {{ include "langfuse.oidcIssuer" $ | quote }}
+  AUTH_CUSTOM_CLIENT_ID: {{ required "oidc.clientId is required when oidc.enabled" .clientId | quote }}
+  AUTH_CUSTOM_SCOPE: {{ .scope | quote }}
+  AUTH_CUSTOM_CLIENT_AUTH_METHOD: {{ .clientAuthMethod | quote }}
+  AUTH_CUSTOM_FETCH_USERINFO: {{ .fetchUserinfo | quote }}
+  AUTH_CUSTOM_ALLOW_ACCOUNT_LINKING: {{ .allowAccountLinking | quote }}
+  AUTH_DISABLE_USERNAME_PASSWORD: {{ .disablePasswordLogin | quote }}
+  {{- end }}
+  {{- end }}
   TELEMETRY_ENABLED: "false"
   LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false"
   {{- with .Values.llmConnectionWhitelistedHost }}

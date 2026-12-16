@@ -134,7 +134,51 @@ spec:
       ports: [{port: {{ $.Values.redis.port }}, protocol: TCP}]
     {{- end }}
     {{- end }}
-{{- if and .Values.init.syncUserPassword (eq .Values.postgres.mode "external") }}
+{{- if .Values.oidc.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: langfuse-oidc-egress
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse
+      app.kubernetes.io/component: web
+  policyTypes: [Egress]
+  egress:
+    {{- with .Values.oidc.inClusterIssuer }}
+    {{- if .namespace }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace | quote }}
+          {{- with .podLabels }}
+          podSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+          {{- end }}
+      ports: [{port: {{ .port }}, protocol: TCP}]
+    {{- else }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with $.Values.networkPolicy.egressExceptCidrs }}
+            except:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+      ports: [{port: {{ include "langfuse.oidcPort" $ }}, protocol: TCP}]
+    {{- end }}
+    {{- end }}
+{{- end }}
+{{- if and (include "langfuse.userHook" .) (eq .Values.postgres.mode "external") }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -172,7 +216,7 @@ spec:
   (dict "component" "web" "sources" (list "bootstrap" "web-tls") "ports" (list 3000))
   (dict "component" "clickhouse" "sources" (list "web" "worker") "ports" (list 8123 9000)) }}
 {{- if include "langfuse.postgresInCluster" . }}
-{{- $targets = append $targets (dict "component" "postgres" "sources" (ternary (list "web" "worker" "user-password") (list "web" "worker") .Values.init.syncUserPassword) "ports" (list 5432)) }}
+{{- $targets = append $targets (dict "component" "postgres" "sources" (ternary (list "web" "worker" "user-password") (list "web" "worker") (include "langfuse.userHook" . | eq "true")) "ports" (list 5432)) }}
 {{- end }}
 {{- if include "langfuse.redisInCluster" . }}
 {{- $targets = append $targets (dict "component" "redis" "sources" (list "web" "worker") "ports" (list 6379)) }}

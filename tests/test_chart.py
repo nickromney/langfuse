@@ -4,6 +4,8 @@ import re
 import subprocess
 import unittest
 
+from test_platform_contract import yaml_docs
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -181,6 +183,250 @@ const run = async (user, password) => {
 """
         result = subprocess.run(['node', '-e', script], cwd=ROOT, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class OidcTests(unittest.TestCase):
+    ON = ('--set', 'oidc.enabled=true', '--set', 'oidc.issuer=https://id.example/tenant', '--set', 'oidc.clientId=client-1')
+    INSIDE = ('--set', 'oidc.inClusterIssuer.namespace=idp', '--set', 'oidc.inClusterIssuer.podLabels.app=idp')
+
+    def objects(self, *args):
+        result = render(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return {(o['kind'], o['metadata']['name']): o for o in yaml_docs(result.stdout)}
+
+    def test_off_by_default(self):
+        for flavor in ('kubernetes', 'cilium', 'none'):
+            out = render('--set', f'networkPolicy.flavor={flavor}').stdout
+            for text in ('AUTH_CUSTOM', 'AUTH_DISABLE_USERNAME_PASSWORD', 'oidc'):
+                self.assertNotIn(text, out)
+
+    def test_settings_reach_web_and_the_secret_is_only_referenced(self):
+        objects = self.objects(*self.ON)
+        env = objects['ConfigMap', 'langfuse-env']['data']
+        self.assertEqual({k: v for k, v in env.items() if k.startswith('AUTH_')}, {
+            'AUTH_DISABLE_SIGNUP': 'true', 'AUTH_DISABLE_USERNAME_PASSWORD': 'false',
+            'AUTH_CUSTOM_NAME': 'SSO', 'AUTH_CUSTOM_ISSUER': 'https://id.example/tenant',
+            'AUTH_CUSTOM_CLIENT_ID': 'client-1', 'AUTH_CUSTOM_SCOPE': 'openid email profile',
+            'AUTH_CUSTOM_CLIENT_AUTH_METHOD': 'client_secret_basic', 'AUTH_CUSTOM_FETCH_USERINFO': 'false',
+            'AUTH_CUSTOM_ALLOW_ACCOUNT_LINKING': 'false'})
+        for name, expected in (('web', 1), ('worker', 0)):
+            container = objects['Deployment', f'langfuse-{name}']['spec']['template']['spec']['containers'][0]
+            refs = [e['valueFrom']['secretKeyRef'] for e in container['env'] if e['name'] == 'AUTH_CUSTOM_CLIENT_SECRET']
+            self.assertEqual([(r['name'], r['key']) for r in refs], [('langfuse-runtime', 'oidc-client-secret')] * expected)
+
+    def test_switches(self):
+        env = self.objects(*self.ON, '--set', 'oidc.allowAccountLinking=true', '--set', 'oidc.disablePasswordLogin=true')['ConfigMap', 'langfuse-env']['data']
+        self.assertEqual((env['AUTH_CUSTOM_ALLOW_ACCOUNT_LINKING'], env['AUTH_DISABLE_USERNAME_PASSWORD'], env['AUTH_DISABLE_SIGNUP']), ('true',) * 3)
+
+    def test_egress_to_the_issuer_from_web_only(self):
+        web = {'app.kubernetes.io/name': 'langfuse', 'app.kubernetes.io/component': 'web'}
+        tcp = lambda port: [{'port': port, 'protocol': 'TCP'}]
+        spec = lambda kind, *args: self.objects(*self.ON, *args)[kind, 'langfuse-oidc-egress']['spec']
+        cilium = ('--set', 'networkPolicy.flavor=cilium')
+        self.assertEqual(spec('CiliumNetworkPolicy', *cilium), {'endpointSelector': {'matchLabels': web}, 'egress': [
+            {'toFQDNs': [{'matchName': 'id.example'}], 'toPorts': [{'ports': tcp('443')}]}]})
+        self.assertEqual(spec('CiliumNetworkPolicy', *cilium, *self.INSIDE)['egress'], [
+            {'toEndpoints': [{'matchLabels': {'k8s:io.kubernetes.pod.namespace': 'idp', 'app': 'idp'}}], 'toPorts': [{'ports': tcp('5556')}]}])
+        plain = spec('NetworkPolicy')
+        self.assertEqual(plain['podSelector'], {'matchLabels': web})
+        self.assertEqual(plain['egress'][0]['ports'], tcp(443))
+        self.assertIn('10.0.0.0/8', plain['egress'][0]['to'][0]['ipBlock']['except'])
+        self.assertEqual(spec('NetworkPolicy', *self.INSIDE)['egress'], [
+            {'to': [{'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'idp'}}, 'podSelector': {'matchLabels': {'app': 'idp'}}}], 'ports': tcp(5556)}])
+        port = ('--set', 'oidc.issuer=https://id.example:8443/tenant')
+        self.assertEqual(spec('CiliumNetworkPolicy', *cilium, *port)['egress'][0]['toPorts'], [{'ports': tcp('8443')}])
+        self.assertNotIn('langfuse-oidc-egress', render(*self.ON, '--set', 'networkPolicy.flavor=none').stdout)
+
+    def test_refused_settings(self):
+        for message, args in (
+            ('oidc.issuer is required', ('--set', 'oidc.issuer=')),
+            ('oidc.clientId is required', ('--set', 'oidc.clientId=')),
+            ('oidc.name is required', ('--set', 'oidc.name=')),
+            ('must be an http(s) URL', ('--set', 'oidc.issuer=id.example')),
+            ('must use https', ('--set', 'oidc.issuer=http://id.example')),
+            ('/oidc/scope', ('--set', 'oidc.scope=email')),
+            ('/oidc/clientAuthMethod', ('--set', 'oidc.clientAuthMethod=none')),
+            ('/oidc/allowAccountLinking', ('--set', 'oidc.allowAccountLinking=yes')),
+            ('allowLinking', ('--set', 'oidc.allowLinking=true')),
+        ):
+            with self.subTest(message=message):
+                result = render(*self.ON, *args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+        self.assertEqual(render(*self.ON, *self.INSIDE, '--set', 'oidc.issuer=http://idp.idp.svc:5556').returncode, 0)
+
+
+class UsersTests(unittest.TestCase):
+    SETTINGS = ['init.usersSecret=logins',
+                'init.users[0].email=a@example.test', 'init.users[0].organization=Demo',
+                'init.users[0].role=ADMIN', 'init.users[0].passwordKey=a-password',
+                'init.users[1].email=b@example.test', 'init.users[1].organization=Demo',
+                'init.users[1].role=VIEWER']
+    USERS = tuple(x for setting in SETTINGS for x in ('--set', setting))
+
+    @staticmethod
+    def job(*args):
+        result = render(*args)
+        assert result.returncode == 0, result.stderr
+        return next(d for d in result.stdout.split('\n---') if 'kind: Job' in d and 'name: langfuse-user-password' in d)
+
+    def test_empty_list_renders_as_before(self):
+        for overlay in ((), ('-f', 'deploy/kind/values.yaml')):
+            self.assertEqual(render(*overlay, '--set', 'init.users=null').stdout, render(*overlay).stdout)
+        self.assertNotIn('sync-users', render('-f', 'deploy/kind/values.yaml').stdout)
+
+    def test_users_alone(self):
+        job = self.job(*self.USERS)
+        self.assertNotIn('initContainers', job)
+        self.assertNotIn('LANGFUSE_INIT_USER_PASSWORD', job)
+        self.assertIn('- name: users', job)
+        self.assertIn('async function syncUsers', job)
+        self.assertIn('name: LANGFUSE_USER_PASSWORD_0\n', job)
+        self.assertNotIn('LANGFUSE_USER_PASSWORD_1', job)
+        self.assertIn('name: logins\n                  key: a-password', job)
+        self.assertIn('key: database-url', job)
+        self.assertIn('\\"role\\":\\"VIEWER\\"', job)
+
+    def test_users_before_first_user_password(self):
+        job = self.job(*self.USERS, '--set', 'init.syncUserPassword=true')
+        before, after = job.split('      containers:')
+        self.assertIn('initContainers:\n        - name: users', before)
+        self.assertIn('- name: user-password', after)
+        self.assertNotIn('- name: users', after)
+
+    def test_policies_let_it_reach_postgres(self):
+        docs = render(*self.USERS).stdout.split('\n---')
+        self.assertIn('- user-password', next(d for d in docs if 'name: langfuse-allow-postgres\n' in d))
+        docs = render(*self.USERS, '--set', 'networkPolicy.flavor=cilium').stdout.split('\n---')
+        self.assertTrue(any('kind: CiliumNetworkPolicy' in d and 'name: langfuse-user-password\n' in d for d in docs))
+
+    def test_secret_needed_only_for_a_password(self):
+        sets = lambda keep: [x for setting in self.SETTINGS if keep(setting) for x in ('--set', setting)]
+        self.assertIn('init.usersSecret is required', render(*sets(lambda s: 'usersSecret' not in s)).stderr)
+        self.assertEqual(render(*sets(lambda s: 'usersSecret' not in s and 'passwordKey' not in s)).returncode, 0)
+
+    def test_schema(self):
+        base = ['--set', 'init.users[0].email=a@example.test', '--set', 'init.users[0].organization=Demo']
+        self.assertEqual(render(*base, '--set', 'init.users[0].role=NONE').returncode, 0)
+        for bad in ('init.users[0].role=GUEST', 'init.users[0].password=secret', 'init.users[0].passwordKey=a/b',
+                    'init.users[0].email=nobody'):
+            self.assertNotEqual(render(*base, '--set', 'init.users[0].role=MEMBER', '--set', bad).returncode, 0, bad)
+        self.assertNotEqual(render('--set', 'init.users[0].email=a@example.test', '--set', 'init.users[0].role=OWNER').returncode, 0)
+
+    def test_sync(self):
+        script = r"""
+const assert = require('assert');
+const { readUsers, syncUsers, redact } = require('./chart/langfuse-stack/files/sync-users.js');
+// bcryptjs throws when the hash is not a string.
+const bcrypt = { compare: async (p, h) => { assert.equal(typeof h, 'string'); return h === `hash:${p}`; }, hash: async (p, cost) => { assert.equal(cost, 12); return `hash:${p}`; } };
+const where = (row, w) => Object.entries(w).every(([k, v]) => v && typeof v === 'object' && 'in' in v ? v.in.includes(row[k]) : row[k] === v);
+// The tables the hook writes, and the commit check Langfuse 4.99 makes.
+function database() {
+  const t = { orgs: [], users: [], members: [], assignments: [] };
+  let n = 0;
+  const id = (p) => `${p}${++n}`;
+  const db = {
+    organization: {
+      findMany: async ({ where: w }) => t.orgs.filter((o) => where(o, w)),
+      create: async ({ data }) => { const o = { id: id('org'), ...data }; t.orgs.push(o); return o; },
+    },
+    user: {
+      findMany: async ({ where: w }) => t.users.filter((u) => where(u, w)),
+      create: async ({ data }) => { const u = { id: id('user'), sessionsExpiredAt: null, ...data }; t.users.push(u); return u; },
+      update: async ({ where: w, data }) => Object.assign(t.users.find((u) => u.id === w.id), data),
+    },
+    organizationMembership: {
+      findMany: async ({ where: w }) => t.members.filter((m) => where(m, w))
+        .map((m) => ({ ...m, user: { email: t.users.find((u) => u.id === m.userId).email } })),
+      upsert: async ({ where: { orgId_userId: k }, create, update }) => {
+        const m = t.members.find((x) => x.orgId === k.orgId && x.userId === k.userId);
+        if (m) Object.assign(m, update); else t.members.push({ ...create });
+      },
+    },
+    roleAssignment: {
+      findMany: async ({ where: w }) => t.assignments.filter((a) => where(a, w)),
+      deleteMany: async ({ where: w }) => { t.assignments = t.assignments.filter((a) => !where(a, w)); },
+      create: async ({ data }) => { t.assignments.push({ id: id('ra'), tags: [], expiresAt: null, ...data }); },
+    },
+  };
+  const check = () => {
+    for (const m of t.members) {
+      const held = t.assignments.filter((a) => a.userId === m.userId && a.ownerId === `organization/${m.orgId}` && a.tags.length === 0);
+      assert.deepEqual(held.map((a) => [a.roleId, a.systemRole, a.principalId, a.orgId]), [[`system/${m.role}`, m.role, `user/${m.userId}`, m.orgId]]);
+    }
+  };
+  return { t, db, check };
+}
+const run = async (d, list, env = {}) => {
+  const lines = await syncUsers({ db: d.db, bcrypt, people: readUsers(list, env), now: () => 'now' });
+  d.check();
+  return lines;
+};
+const owner = { email: 'Owner@Example.test', name: 'Owner', organization: 'Research', role: 'OWNER', passwordKey: 'o' };
+const alice = { email: 'alice@example.test', organization: 'Research', role: 'MEMBER', passwordKey: 'a' };
+const sso = { email: 'sso@example.test', organization: 'Research', role: 'VIEWER' };
+const env = { LANGFUSE_USER_PASSWORD_0: 'owner-password', LANGFUSE_USER_PASSWORD_1: 'alice-password' };
+const output = [];
+(async () => {
+  const d = database();
+  // create
+  output.push(...await run(d, [owner, alice, sso], env));
+  assert.deepEqual(output, ['created organization Research',
+    'created user owner@example.test with a password', 'owner@example.test in Research: added as OWNER',
+    'created user alice@example.test with a password', 'alice@example.test in Research: added as MEMBER',
+    'created user sso@example.test without a password', 'sso@example.test in Research: added as VIEWER']);
+  assert.equal(d.t.users.find((u) => u.email === 'sso@example.test').password, null);
+  assert.equal(d.t.users.find((u) => u.email === 'owner@example.test').name, 'Owner');
+  // unchanged: nobody is written to or signed out, and the unlisted are only logged
+  const before = JSON.stringify(d.t);
+  const same = await run(d, [owner, alice], env);
+  output.push(...same);
+  assert.equal(JSON.stringify(d.t), before);
+  assert.ok(same.includes('password for alice@example.test: unchanged'));
+  assert.ok(same.includes('not listed, left alone: sso@example.test is VIEWER in Research'));
+  // changed password and role: that user alone is signed out, and a tagged assignment stays
+  const aliceId = d.t.users.find((u) => u.email === 'alice@example.test').id;
+  const orgId = d.t.orgs[0].id;
+  d.t.assignments.push({ id: 'tagged', orgId, ownerId: `organization/${orgId}`, principalId: `user/${aliceId}`, userId: aliceId,
+    roleId: 'system/VIEWER', systemRole: 'VIEWER', tags: ['group'], expiresAt: null });
+  const changed = await run(d, [owner, { ...alice, role: 'ADMIN' }], { ...env, LANGFUSE_USER_PASSWORD_1: 'alice-password-2' });
+  output.push(...changed);
+  assert.ok(changed.includes('password for alice@example.test: changed; signed out'));
+  assert.ok(changed.includes('alice@example.test in Research: MEMBER -> ADMIN'));
+  assert.deepEqual(d.t.users.map((u) => [u.email, u.sessionsExpiredAt]),
+    [['owner@example.test', null], ['alice@example.test', 'now'], ['sso@example.test', null]]);
+  assert.equal(d.t.users.find((u) => u.email === 'alice@example.test').password, 'hash:alice-password-2');
+  assert.ok(d.t.assignments.some((a) => a.id === 'tagged'));
+  // an SSO user listed without a passwordKey keeps no password; with one, gets it
+  await run(d, [owner, sso], env);
+  assert.equal(d.t.users.find((u) => u.email === 'sso@example.test').password, null);
+  output.push(...await run(d, [owner, { ...sso, passwordKey: 's' }], { ...env, LANGFUSE_USER_PASSWORD_1: 'sso-password' }));
+  assert.equal(d.t.users.find((u) => u.email === 'sso@example.test').password, 'hash:sso-password');
+  // sole owner refused, before any write; a new organization needs an OWNER too
+  const kept = JSON.stringify(d.t);
+  await assert.rejects(run(d, [{ ...owner, role: 'ADMIN' }], env), /Research would have no OWNER/);
+  await assert.rejects(run(d, [{ ...alice, organization: 'New', role: 'ADMIN' }], { LANGFUSE_USER_PASSWORD_0: 'alice-password' }), /New would have no OWNER/);
+  assert.equal(JSON.stringify(d.t), kept);
+  // handing ownership over in one list is fine
+  await run(d, [{ ...owner, role: 'ADMIN' }, { ...alice, role: 'OWNER' }], { ...env, LANGFUSE_USER_PASSWORD_1: 'alice-password-2' });
+  // the list is checked before the database is touched
+  assert.throws(() => readUsers([owner], {}), /password for owner@example.test is missing/);
+  assert.throws(() => readUsers([owner], { LANGFUSE_USER_PASSWORD_0: 'short' }), /at least 8/);
+  assert.throws(() => readUsers([owner], { LANGFUSE_USER_PASSWORD_0: 'x'.repeat(73) }), /at most 72/);
+  assert.throws(() => readUsers([owner, owner], { LANGFUSE_USER_PASSWORD_0: 'owner-password', LANGFUSE_USER_PASSWORD_1: 'owner-password' }), /listed twice/);
+  assert.throws(() => readUsers([{ ...owner, role: 'owner' }], env), /role must be/);
+  assert.throws(() => readUsers([], env), /lists nobody/);
+  // two organizations named alike are refused
+  d.t.orgs.push({ id: 'twin', name: 'Research' });
+  await assert.rejects(run(d, [owner], env), /more than one organization named Research/);
+  // no password or hash in any output
+  for (const line of output) assert.doesNotMatch(line, /password-2|owner-password|alice-password|sso-password|hash:/);
+  assert.equal(redact('a sso-password b $2a$12$abcdefghijklmnopqrstuuJ0GZr0tI8Zt0hDjv1o3x1o9iY3pYq2e', ['sso-password']), 'a [redacted] b [redacted]');
+})().catch((error) => { console.error(error); process.exit(1); });
+"""
+        result = subprocess.run(['node', '-e', script], cwd=ROOT, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, '')
 
 
 class ConsumerCompatibilityTests(unittest.TestCase):
