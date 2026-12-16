@@ -22,6 +22,8 @@ get_or_generate() {
   if [[ -z "$value" ]]; then
     if [[ "$key" == s3-access-key-id ]]; then
       value=$(openssl rand -hex 8)
+    elif [[ "$key" == init-project-secret-key ]]; then
+      value=sk-lf-$(openssl rand -hex 32)
     else
       value=$(openssl rand -hex 32)
     fi
@@ -34,6 +36,12 @@ keys=(postgres-password nextauth-secret salt encryption-key clickhouse-password 
 for key in "${keys[@]}"; do
   get_or_generate "$key"
 done
+# Langfuse 4.99 does not start without this prefix. Langfuse keeps the key it
+# stored first, so a new value here would not work in an existing cluster.
+if [[ "$(cat "$tmp/init-project-secret-key")" != sk-lf-* ]]; then
+  echo 'init-project-secret-key must start with sk-lf-. Recreate the cluster: make down, then make e2e' >&2
+  exit 1
+fi
 if ! read_secret database-url > "$tmp/database-url" || [[ ! -s "$tmp/database-url" ]]; then
   printf 'postgresql://langfuse:%s@langfuse-postgres:5432/langfuse' \
     "$(cat "$tmp/postgres-password")" > "$tmp/database-url"

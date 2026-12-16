@@ -163,6 +163,10 @@
     "init": {
       "type": "object",
       "properties": {
+        "projectPublicKey": {
+          "type": "string",
+          "pattern": "^pk-lf-"
+        },
         "syncUserPassword": {
           "type": "boolean"
         }

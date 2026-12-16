@@ -245,7 +245,9 @@ store() {{
                 self.assertEqual(value, f'postgresql://langfuse:{runtime["postgres-password"]}@langfuse-postgres:5432/langfuse')
             else:
                 # The chart README asks for 64 hexadecimal characters for the encryption key, and 8 characters or more for the password.
-                self.assertRegex(value, r'^[0-9a-f]{16}$' if key == 's3-access-key-id' else r'^[0-9a-f]{64}$', key)
+                # Langfuse refuses to start unless the project secret key starts with sk-lf-.
+                pattern = {'s3-access-key-id': r'^[0-9a-f]{16}$', 'init-project-secret-key': r'^sk-lf-[0-9a-f]{64}$'}.get(key, r'^[0-9a-f]{64}$')
+                self.assertRegex(value, pattern, key)
         self.assertEqual(len(set(runtime.values())), len(runtime))
         public = 'pk-lf-demo:' + runtime['init-project-secret-key']
         self.assertEqual(self.secrets('langfuse-otlp-auth'), {'basic-auth': 'Basic ' + base64.b64encode(public.encode()).decode()})
@@ -265,6 +267,18 @@ store() {{
         auth = self.secrets('langfuse-otlp-auth')
         self.assertEqual(self.create(), first)
         self.assertEqual(self.secrets('langfuse-otlp-auth'), auth)
+
+    def test_a_project_secret_key_langfuse_refuses_stops_the_script(self):
+        self.create()
+        key = self.store / 'langfuse-runtime/init-project-secret-key'
+        key.write_text('a' * 64)
+        self.log.write_text('')
+        result = self.run_bash('scripts/create-secret.sh')
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn('init-project-secret-key must start with sk-lf-', result.stderr)
+        self.assertNotIn('a' * 64, result.stderr)
+        self.assertEqual(key.read_text(), 'a' * 64)
+        self.assertEqual([call for call in self.calls() if ' create secret ' in call], [])
 
     def test_a_missing_or_empty_key_is_generated_and_the_rest_kept(self):
         first = self.create()

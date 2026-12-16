@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Langfuse web and worker move from 4.95.0 to 4.99.0, both pinned by tag and digest. The chart `appVersion` follows.
+- **Breaking:** Langfuse 4.99 does not start unless `init-project-secret-key` in the Secret starts with `sk-lf-` and `init.projectPublicKey` starts with `pk-lf-`. Check both before you upgrade. To replace a key, change both at once, as described in [docs/lessons.md](docs/lessons.md#project-keys-need-their-prefixes). The values schema now checks the public key, and `scripts/create-secret.sh` generates the secret key with its prefix and refuses one without it.
 - `make test` runs the tests in up to eight processes (`tests/parallel.py`); the same tests, each once.
 
 ### Fixed

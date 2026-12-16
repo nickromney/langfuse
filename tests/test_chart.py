@@ -219,7 +219,7 @@ class ConsumerCompatibilityTests(unittest.TestCase):
 
     def test_schema_and_extension(self):
         for value in ('objectStorage.mode=bad', 'postgres.mode=bad', 'redis.mode=bad',
-                      'redis.engine=bad', 'networkPolicy.flavor=bad', 'webTls.enabled=wrong', 'init.syncUserPassword=wrong',
+                      'redis.engine=bad', 'networkPolicy.flavor=bad', 'webTls.enabled=wrong', 'init.syncUserPassword=wrong', 'init.projectPublicKey=demo',
                       'network.webIngressFromCIDRs=wrong'):
             self.assertNotEqual(render('--set', value).returncode, 0, value)
         self.assertEqual(render('--set', 'chartChecksum=legacy').returncode, 0)
