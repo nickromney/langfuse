@@ -278,7 +278,7 @@ Every image is pinned by exact tag and full `sha256:` digest. The table shortens
 | Object store | `docker.io/chrislusf/seaweedfs:4.54@sha256:4b42c212543a...` | chart `values.yaml` | Used only when `objectStorage.inCluster.enabled` |
 | OpenTelemetry collector | `docker.io/otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181d...` | `deploy/kind/otel-collector.yaml` | kind proof only; tag and digest like every other pin |
 | PostgreSQL | `docker.io/library/postgres:16.16-alpine@sha256:f2f98726820d...` | chart `values.yaml` | Used only in `inCluster` mode; major 16 |
-| Redis | `docker.io/library/redis:8.8.4-alpine@sha256:1273af45b299...` | chart `values.yaml` | Langfuse v4 needs Redis 7.0 or later |
+| Redis | `docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1f...` | chart `values.yaml` | Langfuse v4 needs Redis 7.0 or later |
 | Smoke hook | `docker.io/curlimages/curl:8.19.0@sha256:c03110c736db...` | chart `values.yaml` | Used only when `bootstrap.enabled` |
 | TLS proxy | `docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b7684...` | chart `values.yaml` | Used only when `webTls.enabled` |
 | Valkey | `docker.io/valkey/valkey:8.1.12-alpine@sha256:c3b7a10e8080...` | chart `values.yaml` | Langfuse v4 needs Valkey 8.0 or later |
