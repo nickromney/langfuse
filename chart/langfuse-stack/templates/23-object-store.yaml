@@ -1,5 +1,7 @@
 {{- if .Values.objectStorage.inCluster.enabled }}
 {{- if ne .Values.objectStorage.mode "s3" }}{{ fail "in-cluster object storage requires s3 mode" }}{{ end }}
+{{- /* major.minor of the image tag; langfuse.pinned guarantees both parts. */}}
+{{- $version := regexReplaceAll "^.*:([0-9]+\\.[0-9]+)[^:@]*@sha256:.*$" (include "langfuse.pinned" .Values.images.objectStore) "${1}" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -42,11 +44,18 @@ spec:
           args:
             - mini
             - -ip.bind=0.0.0.0
-            # mini would otherwise bind the unauthenticated admin UI to -ip.bind, and
-            # start a message queue broker and a vector engine that Langfuse never uses.
+            # Each flag is passed only from the SeaweedFS version whose default needs
+            # turning off: mini exits on a flag it does not know, and images.objectStore
+            # may still hold an older pin.
+            {{- if semverCompare ">=4.56" $version }}
+            # Keep the unauthenticated admin UI off -ip.bind.
             - -admin.allowInsecureBind=false
+            {{- end }}
+            {{- if semverCompare ">=4.57" $version }}
+            # Langfuse uses neither the message queue broker nor the vector engine.
             - -mq.broker=false
             - -vector=false
+            {{- end }}
           env:
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
