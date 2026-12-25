@@ -271,7 +271,7 @@ Every image is pinned by exact tag and full `sha256:` digest. The table shortens
 |---|---|---|---|
 | ClickHouse | `docker.io/clickhouse/clickhouse-server:26.3.79.6@sha256:c85e612e088d...` | chart `values.yaml` | Langfuse v4 needs 25.12 or later; 26.3 is an LTS line |
 | Demo app base | `python:3.13.18-slim-bookworm@sha256:f0fa218d5b06...` | `apps/otel-demo/Dockerfile` | `make check-versions` requires a dotted numeric tag and a digest |
-| Dependency wait | `docker.io/library/busybox:1.37.0@sha256:a7dbc319b143...` | chart `values.yaml` | Init container; `verify.sh` also uses it as a probe pod |
+| Dependency wait | `docker.io/library/busybox:1.37.0@sha256:5b0da975d434...` | chart `values.yaml` | Init container; `verify.sh` also uses it as a probe pod |
 | Kubernetes node (kind) | `kindest/node:v1.36.4@sha256:099e049362a1...` | `kind/cluster.yaml` | Kubernetes 1.36.4 |
 | Langfuse web | `docker.io/langfuse/langfuse:4.101.0@sha256:4992628a2ba6...` | chart `values.yaml` | Tag equals chart `appVersion`; no floating tag |
 | Langfuse worker | `docker.io/langfuse/langfuse-worker:4.101.0@sha256:870d9eda1a14...` | chart `values.yaml` | Same tag as web |
