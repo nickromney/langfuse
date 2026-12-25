@@ -283,7 +283,7 @@ Every image is pinned by exact tag and full `sha256:` digest. The table shortens
 | TLS proxy | `docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b7684...` | chart `values.yaml` | Used only when `webTls.enabled` |
 | Valkey | `docker.io/valkey/valkey:8.1.12-alpine@sha256:c3b7a10e8080...` | chart `values.yaml` | Langfuse v4 needs Valkey 8.0 or later |
 
-The metrics-server Helm chart that `make up` installs is pinned by version in `scripts/common.sh`. `make check-versions` checks that it is set. The demo app's OpenTelemetry Python packages (`opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`) are pinned at 1.45.2 in `apps/otel-demo/pyproject.toml`. Tool versions are in `mise.toml`.
+The metrics-server Helm chart that `make up` installs is pinned by version in `scripts/common.sh`. `make check-versions` checks that it is set. The demo app's OpenTelemetry Python packages (`opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`) are pinned at 1.46.2 in `apps/otel-demo/pyproject.toml`. Tool versions are in `mise.toml`.
 
 See [docs/versioning.md](docs/versioning.md) for how pins move. `make check-versions` requires a tag and a digest on every pin, and requires `VERSION` to equal the chart version.
 

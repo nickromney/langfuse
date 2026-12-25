@@ -58,7 +58,7 @@ Every image is pinned by exact tag and sha256 digest, with no floating tags such
 
 The chart enforces the same rule at render time. `helm template` fails for any entry under `images`, including images the current values do not use, unless it has a dotted numeric tag and a `@sha256:` digest. `tests/test_chart.py` covers every entry, with a tag without a digest and with a `:latest` tag with a digest.
 
-The metrics-server Helm chart that `make up` installs is pinned by version in `scripts/common.sh`, and `make check-versions` checks that the version is set. The demo app's OpenTelemetry Python packages are pinned with `==` in `apps/otel-demo/pyproject.toml` (1.45.2), with `apps/otel-demo/uv.lock` beside it. GitHub Actions in `.github/workflows` are pinned to commit SHAs with the release in a comment.
+The metrics-server Helm chart that `make up` installs is pinned by version in `scripts/common.sh`, and `make check-versions` checks that the version is set. The demo app's OpenTelemetry Python packages are pinned with `==` in `apps/otel-demo/pyproject.toml` (1.46.2), with `apps/otel-demo/uv.lock` beside it. GitHub Actions in `.github/workflows` are pinned to commit SHAs with the release in a comment.
 
 Verified by: `tests/test_release.py` (`VersionCheckTests`), `tests/test_platform_contract.py` (every rendered image is one of the pins) and `tests/test_tooling.py` (`DocumentedPinsTests`).
 

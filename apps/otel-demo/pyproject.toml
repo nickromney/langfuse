@@ -8,8 +8,8 @@ version = "0.2.0"
 description = "Synthetic Langfuse-compatible OTLP trace generator"
 requires-python = ">=3.12"
 dependencies = [
-    "opentelemetry-exporter-otlp-proto-http==1.45.2",
-    "opentelemetry-sdk==1.45.2",
+    "opentelemetry-exporter-otlp-proto-http==1.46.2",
+    "opentelemetry-sdk==1.46.2",
 ]
 
 [dependency-groups]
