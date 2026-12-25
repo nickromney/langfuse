@@ -42,6 +42,11 @@ spec:
           args:
             - mini
             - -ip.bind=0.0.0.0
+            # mini would otherwise bind the unauthenticated admin UI to -ip.bind, and
+            # start a message queue broker and a vector engine that Langfuse never uses.
+            - -admin.allowInsecureBind=false
+            - -mq.broker=false
+            - -vector=false
           env:
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
