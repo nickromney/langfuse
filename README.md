@@ -280,7 +280,7 @@ Every image is pinned by exact tag and full `sha256:` digest. The table shortens
 | PostgreSQL | `docker.io/library/postgres:16.16-alpine@sha256:f2f98726820d...` | chart `values.yaml` | Used only in `inCluster` mode; major 16 |
 | Redis | `docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1f...` | chart `values.yaml` | Langfuse v4 needs Redis 7.0 or later |
 | Smoke hook | `docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b752...` | chart `values.yaml` | Used only when `bootstrap.enabled` |
-| TLS proxy | `docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b7684...` | chart `values.yaml` | Used only when `webTls.enabled` |
+| TLS proxy | `docker.io/nginx/nginx-unprivileged:1.31.11-alpine@sha256:7ed6972cf804...` | chart `values.yaml` | Used only when `webTls.enabled` |
 | Valkey | `docker.io/valkey/valkey:8.1.13-alpine@sha256:082126f460d6...` | chart `values.yaml` | Langfuse v4 needs Valkey 8.0 or later |
 
 The metrics-server Helm chart that `make up` installs is pinned by version in `scripts/common.sh`. `make check-versions` checks that it is set. The demo app's OpenTelemetry Python packages (`opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`) are pinned at 1.46.2 in `apps/otel-demo/pyproject.toml`. Tool versions are in `mise.toml`.
