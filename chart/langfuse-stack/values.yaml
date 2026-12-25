@@ -16,7 +16,7 @@ images:
   clickhouse: docker.io/clickhouse/clickhouse-server:26.3.76.2@sha256:91acb754af1a42f34b92e42dc1f3d286a3165330dd7f177c67aca59f38562c4e
   # Langfuse v4 needs Redis >= 7.0 or Valkey >= 8.0; redis.engine picks one.
   redis: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
-  valkey: docker.io/valkey/valkey:8.1.12-alpine@sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7
+  valkey: docker.io/valkey/valkey:8.1.13-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
   # Used only when postgres.mode is inCluster. Same major as the Flexible
   # Server root (16) so an in-cluster proof says something about the managed one.
   postgres: docker.io/library/postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
