@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Langfuse web and worker move from 4.99.0 to 4.101.0, both pinned by tag and digest. The chart `appVersion` follows. PostgreSQL migrations run on start.
+- Redis 8.12.2, Valkey 8.1.13, ClickHouse 26.3.79.6, SeaweedFS 4.58, curl 8.24.0 (smoke hook), OpenTelemetry collector 0.167.0 (kind proof), and rebuilt digests for PostgreSQL 16.16 and BusyBox 1.37.0.
+- The TLS proxy image moves from `nginxinc/nginx-unprivileged` 1.31.7 to `nginx/nginx-unprivileged` 1.31.11. A registry allow-list or mirror needs the new name.
+- The in-cluster object store turns off the admin UI's network bind, the message queue broker and the vector engine, which SeaweedFS 4.58 would otherwise start or expose.
+- Tools: helm 4.3.3, uv 0.14.0, ruff 0.17.8, shellcheck 0.12.0, kubectl 1.37.4; metrics-server chart 3.14.0; demo app OpenTelemetry 1.46.2, pytest 9.2.0, setuptools 84.2.1.
+
+### Security
+
+- The bumps of nginx, Redis, Valkey, curl, the OpenTelemetry collector, helm, uv, pytest and setuptools take in upstream security fixes.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added
