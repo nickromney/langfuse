@@ -6,7 +6,7 @@ CLUSTER_NAME=${CLUSTER_NAME:-langfuse-dev}
 CONTEXT="kind-$CLUSTER_NAME"
 [[ "$CONTEXT" == kind-* ]] || { echo 'Refusing non-kind context' >&2; exit 1; }
 # shellcheck disable=SC2034
-METRICS_SERVER_CHART_VERSION=3.13.1
+METRICS_SERVER_CHART_VERSION=3.14.0
 # Not grep -q: it stops reading at the first match, kind dies of SIGPIPE when it
 # lists a second cluster, and pipefail reports no match.
 kind_cluster_exists() { kind get clusters | grep -Fx "$CLUSTER_NAME" >/dev/null; }
