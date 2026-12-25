@@ -277,7 +277,7 @@ Every image is pinned by exact tag and full `sha256:` digest. The table shortens
 | Langfuse worker | `docker.io/langfuse/langfuse-worker:4.101.0@sha256:870d9eda1a14...` | chart `values.yaml` | Same tag as web |
 | Object store | `docker.io/chrislusf/seaweedfs:4.54@sha256:4b42c212543a...` | chart `values.yaml` | Used only when `objectStorage.inCluster.enabled` |
 | OpenTelemetry collector | `docker.io/otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442...` | `deploy/kind/otel-collector.yaml` | kind proof only; tag and digest like every other pin |
-| PostgreSQL | `docker.io/library/postgres:16.16-alpine@sha256:f2f98726820d...` | chart `values.yaml` | Used only in `inCluster` mode; major 16 |
+| PostgreSQL | `docker.io/library/postgres:16.16-alpine@sha256:e7642ac3e515...` | chart `values.yaml` | Used only in `inCluster` mode; major 16 |
 | Redis | `docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1f...` | chart `values.yaml` | Langfuse v4 needs Redis 7.0 or later |
 | Smoke hook | `docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b752...` | chart `values.yaml` | Used only when `bootstrap.enabled` |
 | TLS proxy | `docker.io/nginx/nginx-unprivileged:1.31.11-alpine@sha256:7ed6972cf804...` | chart `values.yaml` | Used only when `webTls.enabled` |
