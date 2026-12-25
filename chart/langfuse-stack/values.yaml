@@ -13,7 +13,7 @@ images:
   web: docker.io/langfuse/langfuse:4.101.0@sha256:4992628a2ba61e49224819c66a7de2aac7a0c7255ee51e1023ee492480ca0a47
   worker: docker.io/langfuse/langfuse-worker:4.101.0@sha256:870d9eda1a14f7667a13c2078a966a5968e932ac156f23651737d488a7729a85
   # Langfuse v4 needs ClickHouse >= 25.12. 26.3 is an LTS line.
-  clickhouse: docker.io/clickhouse/clickhouse-server:26.3.76.2@sha256:91acb754af1a42f34b92e42dc1f3d286a3165330dd7f177c67aca59f38562c4e
+  clickhouse: docker.io/clickhouse/clickhouse-server:26.3.79.6@sha256:c85e612e088dc93d4850fdc79872705845d9343fa19e422b1b2ac3b9da0eb496
   # Langfuse v4 needs Redis >= 7.0 or Valkey >= 8.0; redis.engine picks one.
   redis: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
   valkey: docker.io/valkey/valkey:8.1.13-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
