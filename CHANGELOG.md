@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - The in-cluster object store no longer starts the SeaweedFS WebDAV, Iceberg and Lance gateways. The chart uses only S3, and WebDAV answered on every interface without authentication. The SeaweedFS master, volume and filer ports still listen on every interface, so keep a network policy in front of the store.
 - The in-cluster Redis and Valkey password is no longer a process argument. The server reads it from standard input. With Valkey it stayed readable in the process list for as long as the pod ran. The Redis pod restarts once on upgrade.
+- The demo image installs the versions in `uv.lock`. It used to resolve transitive packages again at each build.
 
 ### Security
 

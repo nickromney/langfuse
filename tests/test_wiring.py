@@ -144,6 +144,16 @@ class WiringTests(unittest.TestCase):
         self.assertEqual((str(job['securityContext']['runAsUser']), str(job['securityContext']['runAsGroup'])), user)
         self.assertEqual({obj['metadata'].get('namespace', obj['metadata']['name']) for obj in self.demo}, {one(self.demo, 'Namespace')['metadata']['name']})
 
+    def test_demo_image_installs_from_the_lock_file(self):
+        dockerfile = read('apps/otel-demo/Dockerfile')
+        self.assertRegex(dockerfile, r'(?m)^COPY .*\buv\.lock\b')
+        self.assertRegex(dockerfile, r'\buv sync --locked\b')
+        # Anything pip itself installs is not in the lock, so it needs an exact version.
+        for packages in re.findall(r'\bpip install ([^&\\\n]+)', dockerfile):
+            for package in packages.split():
+                if not package.startswith('-'):
+                    self.assertRegex(package, r'^[\w-]+==\d+(\.\d+)+$')
+
 
 if __name__ == '__main__':
     unittest.main()
