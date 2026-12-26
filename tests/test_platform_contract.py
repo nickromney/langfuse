@@ -219,6 +219,23 @@ class PlatformContract(unittest.TestCase):
         for flag in ('-webdav=false', '-s3.port.iceberg=0', '-s3.port.lance=0'):
             self.assertIn(flag, args)
 
+    def test_redis_password_is_not_a_process_argument(self):
+        password = 'a "quoted" \\ $HOME `id` \'pass\''
+        for engine in ('redis', 'valkey'):
+            with self.subTest(engine=engine), tempfile.TemporaryDirectory() as directory:
+                redis = pod_template(next(o for o in render('--set', f'redis.engine={engine}') if o['metadata']['name'] == 'langfuse-redis' and o['kind'] == 'StatefulSet'))['spec']['containers'][0]
+                # The kubelet expands $(NAME) into the argument list.
+                self.assertNotIn('$(REDIS_AUTH)', json.dumps(redis.get('command', []) + redis['args']))
+                # Stand in for the image's entrypoint: show the arguments and the config on stdin.
+                entrypoint = pathlib.Path(directory) / 'docker-entrypoint.sh'
+                entrypoint.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\necho ---\ncat\n')
+                entrypoint.chmod(0o755)
+                out = subprocess.run(redis['args'], env={'PATH': f'{directory}:/usr/bin:/bin', 'REDIS_AUTH': password}, text=True, capture_output=True, check=True).stdout
+                arguments, config = out.split('---\n')
+                self.assertEqual(arguments.splitlines()[:2], [f'{engine}-server', '-'])
+                self.assertNotIn('quoted', arguments)
+                self.assertEqual(config, 'requirepass "a \\"quoted\\" \\\\ $HOME `id` \'pass\'"\n')
+
     def test_chart_metadata(self):
         chart = yaml_docs((CHART / 'Chart.yaml').read_text())[0]
         self.assertEqual(chart['kubeVersion'], '>=1.30.0-0')

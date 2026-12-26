@@ -40,9 +40,18 @@ spec:
         - name: redis
           image: {{ include "langfuse.redisImage" . }}
           args:
+            # The server reads the password from stdin: an argument would show
+            # in the process list. The image's entrypoint still starts it.
+            - sh
+            - -ec
+            - |
+              auth=$(printf '%s' "$REDIS_AUTH" | sed 's/[\\"]/\\&/g')
+              exec docker-entrypoint.sh "$@" <<EOF
+              requirepass "$auth"
+              EOF
+            - redis
             - {{ include "langfuse.redisServer" . }}
-            - --requirepass
-            - $(REDIS_AUTH)
+            - "-"
             - --maxmemory
             - {{ .Values.redis.maxMemory | quote }}
             - --maxmemory-policy
