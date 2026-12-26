@@ -220,21 +220,38 @@ class PlatformContract(unittest.TestCase):
             self.assertIn(flag, args)
 
     def test_redis_password_is_not_a_process_argument(self):
-        password = 'a "quoted" \\ $HOME `id` \'pass\''
+        passwords = ('plain', 'a "quoted" \\ $HOME `id` \'pass\'', 'caf\u00e9', 'ends in newlines\n\n', 'ends in crlf\r\n', 'one\ntwo\rthree', '\n')
+        for engine in ('redis', 'valkey'):
+            redis = pod_template(next(o for o in render('--set', f'redis.engine={engine}') if o['metadata']['name'] == 'langfuse-redis' and o['kind'] == 'StatefulSet'))['spec']['containers'][0]
+            # The kubelet expands $(NAME) into the argument list.
+            self.assertNotIn('$(REDIS_AUTH)', json.dumps(redis.get('command', []) + redis['args']))
+            for password in passwords:
+                with self.subTest(engine=engine, password=password), tempfile.TemporaryDirectory() as directory:
+                    # Stand in for the image's entrypoint: show the arguments and the config on stdin.
+                    entrypoint = pathlib.Path(directory) / 'docker-entrypoint.sh'
+                    entrypoint.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\necho ---\ncat\n')
+                    entrypoint.chmod(0o755)
+                    out = subprocess.run(redis['args'], env={'PATH': f'{directory}:/usr/bin:/bin', 'REDIS_AUTH': password}, capture_output=True, check=True).stdout.decode()
+                    arguments, config = out.split('---\n')
+                    self.assertEqual(arguments.splitlines()[:2], [f'{engine}-server', '-'])
+                    if password.strip():
+                        self.assertNotIn(password.strip(), arguments)
+                    # One directive on one line, every byte as \xHH, so the server gets the exact Secret value.
+                    quoted = re.fullmatch(r'requirepass "((?:\\x[0-9a-f]{2})+)"\n', config)
+                    self.assertIsNotNone(quoted, config)
+                    self.assertEqual(bytes.fromhex(quoted[1].replace('\\x', '')), password.encode())
+
+    def test_redis_does_not_start_when_the_password_cannot_be_encoded(self):
         for engine in ('redis', 'valkey'):
             with self.subTest(engine=engine), tempfile.TemporaryDirectory() as directory:
                 redis = pod_template(next(o for o in render('--set', f'redis.engine={engine}') if o['metadata']['name'] == 'langfuse-redis' and o['kind'] == 'StatefulSet'))['spec']['containers'][0]
-                # The kubelet expands $(NAME) into the argument list.
-                self.assertNotIn('$(REDIS_AUTH)', json.dumps(redis.get('command', []) + redis['args']))
-                # Stand in for the image's entrypoint: show the arguments and the config on stdin.
-                entrypoint = pathlib.Path(directory) / 'docker-entrypoint.sh'
-                entrypoint.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\necho ---\ncat\n')
-                entrypoint.chmod(0o755)
-                out = subprocess.run(redis['args'], env={'PATH': f'{directory}:/usr/bin:/bin', 'REDIS_AUTH': password}, text=True, capture_output=True, check=True).stdout
-                arguments, config = out.split('---\n')
-                self.assertEqual(arguments.splitlines()[:2], [f'{engine}-server', '-'])
-                self.assertNotIn('quoted', arguments)
-                self.assertEqual(config, 'requirepass "a \\"quoted\\" \\\\ $HOME `id` \'pass\'"\n')
+                for name, body in (('docker-entrypoint.sh', 'echo started'), ('od', 'exit 127')):
+                    stub = pathlib.Path(directory) / name
+                    stub.write_text(f'#!/bin/sh\n{body}\n')
+                    stub.chmod(0o755)
+                result = subprocess.run(redis['args'], env={'PATH': f'{directory}:/usr/bin:/bin', 'REDIS_AUTH': 'secret'}, text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn('started', result.stdout)
 
     def test_chart_metadata(self):
         chart = yaml_docs((CHART / 'Chart.yaml').read_text())[0]

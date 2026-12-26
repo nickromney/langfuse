@@ -42,10 +42,13 @@ spec:
           args:
             # The server reads the password from stdin: an argument would show
             # in the process list. The image's entrypoint still starts it.
+            # Each byte goes in as \xHH, so quotes and newlines survive.
             - sh
             - -ec
             - |
-              auth=$(printf '%s' "$REDIS_AUTH" | sed 's/[\\"]/\\&/g')
+              auth=$(printf '%s' "$REDIS_AUTH" | od -An -v -tx1 | tr -d ' \n' | sed 's/../\\x&/g')
+              # A missing tool must not start a server without a password.
+              [ -n "$auth" ] || [ -z "$REDIS_AUTH" ]
               exec docker-entrypoint.sh "$@" <<EOF
               requirepass "$auth"
               EOF
