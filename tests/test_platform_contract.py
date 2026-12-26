@@ -212,6 +212,13 @@ class PlatformContract(unittest.TestCase):
             self.assertIn('emptyDir', volume)
         self.assertEqual([o['metadata']['name'] for o in render() if o['kind'] in ('Deployment', 'Service') and 'object-store' in o['metadata']['name']], [])
 
+    def test_object_store_serves_no_unused_gateways(self):
+        # mini turns these on by default and binds them to every interface; the chart uses S3 only.
+        (store,) = [o for o in self.kind_render() if o['kind'] == 'Deployment' and o['metadata']['name'] == 'langfuse-object-store']
+        args = store['spec']['template']['spec']['containers'][0]['args']
+        for flag in ('-webdav=false', '-s3.port.iceberg=0', '-s3.port.lance=0'):
+            self.assertIn(flag, args)
+
     def test_chart_metadata(self):
         chart = yaml_docs((CHART / 'Chart.yaml').read_text())[0]
         self.assertEqual(chart['kubeVersion'], '>=1.30.0-0')

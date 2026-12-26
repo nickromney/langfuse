@@ -117,7 +117,7 @@ class ChartTests(unittest.TestCase):
     def test_object_store_flags_follow_the_seaweedfs_version(self):
         # 4.54 is the pin of chart 0.4.0; its mini exits on -mq.broker, which 4.57 added.
         admin, engines = ['-admin.allowInsecureBind=false'], ['-mq.broker=false', '-vector=false']
-        base = ['mini', '-ip.bind=0.0.0.0']
+        base = ['mini', '-ip.bind=0.0.0.0', '-webdav=false', '-s3.port.iceberg=0', '-s3.port.lance=0']
         digest = '@sha256:' + 'a' * 64
         cases = ((None, base + admin + engines),
                  ('docker.io/chrislusf/seaweedfs:4.54' + digest, base),

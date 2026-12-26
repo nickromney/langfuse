@@ -44,7 +44,11 @@ spec:
           args:
             - mini
             - -ip.bind=0.0.0.0
-            # Each flag is passed only from the SeaweedFS version whose default needs
+            # Gateways the chart does not use; WebDAV has no authentication.
+            - -webdav=false
+            - -s3.port.iceberg=0
+            - -s3.port.lance=0
+            # Each flag below is passed only from the SeaweedFS version whose default needs
             # turning off: mini exits on a flag it does not know, and images.objectStore
             # may still hold an older pin.
             {{- if semverCompare ">=4.56" $version }}

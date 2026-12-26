@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - The in-cluster object store turns off the admin UI's network bind, the message queue broker and the vector engine, which SeaweedFS 4.58 would otherwise start or expose. A values file that still pins SeaweedFS 4.54 keeps working: the chart passes each flag only to versions that need it.
 - Tools: helm 4.3.3, uv 0.14.0, ruff 0.17.8, shellcheck 0.12.0, kubectl 1.37.4; metrics-server chart 3.14.0; demo app OpenTelemetry 1.46.2, pytest 9.2.0, setuptools 84.2.1.
 
+### Fixed
+
+- The in-cluster object store no longer starts the SeaweedFS WebDAV, Iceberg and Lance gateways. The chart uses only S3, and WebDAV answered on every interface without authentication. The SeaweedFS master, volume and filer ports still listen on every interface, so keep a network policy in front of the store.
+
 ### Security
 
 - The bumps of nginx, Redis, Valkey, curl, the OpenTelemetry collector, helm, uv, pytest and setuptools take in upstream security fixes.
