@@ -100,5 +100,18 @@ class ReadmePinTests(unittest.TestCase):
         self.assertFalse(readme_mentions(shown, 'docker.io/example/app:1.2.3@sha256:' + 'cd' * 32))
 
 
+class InstallVersionTests(unittest.TestCase):
+    def test_install_version_has_the_features_described(self):
+        number = lambda version: tuple(map(int, version.split('.')))
+        readme = (ROOT / 'README.md').read_text()
+        shown = re.findall(r'--version (\d+\.\d+\.\d+)', readme + (ROOT / 'docs/consuming.md').read_text())
+        self.assertGreaterEqual(len(shown), 3)
+        self.assertEqual(len(set(shown)), 1, shown)
+        needed = re.findall(r'^This needs (?:chart|a release later than) (\d+\.\d+\.\d+)', readme, re.MULTILINE)
+        self.assertEqual(len(needed), 2)
+        for version in needed:
+            self.assertGreaterEqual(number(shown[0]), number(version))
+
+
 if __name__ == '__main__':
     unittest.main()
