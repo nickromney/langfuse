@@ -262,12 +262,12 @@ The in-cluster object store's pod listens on these ports. `kubectl port-forward 
 
 | Server | Ports | Default | With `exposeInternalPorts` |
 | --- | --- | --- | --- |
-| Master | 9333, 19333 | loopback | every interface |
-| Volume | 9340, 19340 | loopback | every interface |
-| Filer | 8888, 18888 | loopback | every interface |
-| S3 | 8334, 18334 | loopback | every interface |
 | Admin | 12535, 22535, 23646, 33646 | loopback | loopback |
+| Filer | 8888, 18888 | loopback | every interface |
+| Master | 9333, 19333 | loopback | every interface |
 | nginx (publishes S3) | 8333 | every interface | every interface |
+| S3 | 8334, 18334 | loopback | every interface |
+| Volume | 9340, 19340 | loopback | every interface |
 
 `tests/test_platform_contract.py` checks this table against the rendered arguments.
 
