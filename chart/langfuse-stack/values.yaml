@@ -103,10 +103,11 @@ objectStorage:
     enabled: false
     # SeaweedFS also runs master, volume, filer and admin servers. They listen on
     # loopback, and only S3 (8333) is on the pod address. To look at one, use
-    # `kubectl port-forward deploy/langfuse-object-store 8888`, which reaches loopback.
-    # true makes them listen on every interface as well (admin only before
-    # SeaweedFS 4.56). They ask for no credentials, so keep a network policy in
-    # front of the pod.
+    # `kubectl port-forward deploy/langfuse-object-store 8888`, which reaches loopback
+    # (8888 is the filer, 12535 the admin UI).
+    # When true, the master, volume, filer and S3 servers listen on every interface;
+    # the admin server stays on loopback. Master, volume and filer ask for no
+    # credentials, so keep a network policy in front of the pod.
     exposeInternalPorts: false
 
 # Headless initialisation (LANGFUSE_INIT_*). Org must exist before project/user.

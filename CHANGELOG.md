@@ -20,7 +20,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - The in-cluster object store no longer starts the SeaweedFS WebDAV, Iceberg and Lance gateways. The chart uses only S3, and WebDAV answered on every interface without authentication. The changed arguments replace the store's pod, which empties it; see **Before you upgrade** above.
-- The in-cluster object store publishes only S3, on port 8333 as before. The other SeaweedFS servers (master, volume, filer and admin) now listen on loopback, behind a small nginx proxy in the same pod that forwards S3. Reach one with `kubectl port-forward deploy/langfuse-object-store 8888`, or set `objectStorage.inCluster.exposeInternalPorts: true` to have them on every interface again.
+- The in-cluster object store publishes only S3, on port 8333 as before. Every SeaweedFS server now listens on loopback, behind a small nginx proxy in the same pod that forwards S3. Reach one with `kubectl port-forward deploy/langfuse-object-store 8888` (the filer; 12535 is the admin UI). With `objectStorage.inCluster.exposeInternalPorts: true`, the master, volume, filer and S3 servers listen on every interface; the admin server stays on loopback. The README lists the ports.
 - The in-cluster Redis and Valkey password is no longer a process argument. The server reads it from standard input. With Valkey it stayed readable in the process list for as long as the pod ran. The Redis pod restarts once on upgrade; see **Before you upgrade** above.
 - The demo image installs the versions in `uv.lock`. It used to resolve transitive packages again at each build.
 

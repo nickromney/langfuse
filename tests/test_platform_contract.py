@@ -256,6 +256,82 @@ class PlatformContract(unittest.TestCase):
         self.assertEqual([a for a in args if not a.startswith('-ip')], [a for a in default['object-store']['args'] if not a.startswith('-ip')])
         self.assertEqual((config, service, containers['object-store-proxy']), (default_config, default_service, default['object-store-proxy']))
 
+    # SeaweedFS mini's servers and their default ports: HTTP, then gRPC on the port plus 10000. Read from
+    # weed/command/mini.go at 4.54 to 4.58. Admin also answers on the port it used before 12535.
+    SEAWEEDFS_PORTS = {'master': [9333], 'volume': [9340], 'filer': [8888], 'S3': [8333], 'admin': [12535, 23646]}
+
+    def seaweedfs_binds(self, args, version=(4, 58)):
+        """Return {server: (ports, HTTP address, gRPC address)} for the arguments of `weed mini`."""
+        self.assertEqual(args[0], 'mini')
+        flags = dict(a.split('=', 1) for a in args[1:])
+        self.assertEqual(len(flags), len(args) - 1, 'a flag is given twice')
+        # A flag this does not know may open or move a listener: add it here and to the README table.
+        self.assertLessEqual(set(flags), {'-ip', '-ip.bind', '-s3.port', '-webdav', '-s3.port.iceberg', '-s3.port.lance',
+                                          '-admin.allowInsecureBind', '-mq.broker', '-vector'})
+        self.assertEqual({flags.get(f) for f in ('-webdav', '-s3.port.iceberg', '-s3.port.lance')}, {'false', '0'})
+        if version >= (4, 57):
+            self.assertEqual((flags['-mq.broker'], flags['-vector']), ('false', 'false'))
+        bind = flags['-ip.bind']
+        # Admin follows -ip.bind only when told to. The default changed in 4.56.
+        follows = flags.get('-admin.allowInsecureBind', 'true' if version >= (4, 56) else 'false') != 'false'
+        binds = {}
+        for server, ports in self.SEAWEEDFS_PORTS.items():
+            ports = [int(flags['-s3.port'])] if server == 'S3' else ports
+            # Admin's gRPC address is -admin.worker.ip, which is loopback unless set.
+            addresses = (bind if follows else '127.0.0.1', '127.0.0.1') if server == 'admin' else (bind, bind)
+            binds[server] = ([p for port in ports for p in (port, port + 10000)], *addresses)
+        return binds
+
+    def test_object_store_listeners_match_the_docs(self):
+        on = ('--set', 'objectStorage.inCluster.exposeInternalPorts=true')
+        words = {'127.0.0.1': 'loopback', '0.0.0.0': 'every interface'}
+        columns = []
+        for args in ((), on):
+            containers, config, _ = self.object_store(*args)
+            store = containers['object-store']
+            # WEED_* variables set the same options as flags do.
+            self.assertEqual([e['name'] for e in store['env']], ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'S3_BUCKET'])
+            binds = self.seaweedfs_binds(store['args'])
+            for server, (_, http, grpc) in binds.items():
+                self.assertEqual(http, grpc, server)
+            column = {server: (ports, words[http]) for server, (ports, http, _) in binds.items()}
+            (listen,) = re.findall(r'^\s*listen (\d+);', config, re.M)
+            column['nginx (publishes S3)'] = ([int(listen)], 'every interface')
+            columns.append(column)
+        default, exposed = columns
+        opened = [server for server in default if default[server] != exposed[server]]
+        kept = [server for server in self.SEAWEEDFS_PORTS if exposed[server][1] == 'loopback']
+        self.assertEqual((opened, kept), (['master', 'volume', 'filer', 'S3'], ['admin']))
+
+        rows = re.findall(r'^\| ([^|]+) \| ([0-9, ]+) \| (loopback|every interface) \| (loopback|every interface) \|$', (ROOT / 'README.md').read_text(), re.M)
+        self.assertEqual({name.lower(): ([int(p) for p in ports.split(', ')], off, over) for name, ports, off, over in rows},
+                         {server.lower(): (*default[server], exposed[server][1]) for server in default})
+        self.assertEqual(len(rows), len(default))
+
+        # Every other text that names the option says the same thing in the same words.
+        said = [f"{', '.join(opened[:-1])} and {opened[-1]} servers listen on every interface", f'the {kept[0]} server stays on loopback']
+        texts = {name: ' '.join(re.sub(r'^\s*# ?', '', (ROOT / name).read_text(), flags=re.M).split())
+                 for name in ('README.md', 'chart/langfuse-stack/values.yaml', 'docs/lessons.md', 'chart/langfuse-stack/README.md')}
+        # A released entry is history; only the one being written has to match.
+        unreleased = re.search(r'^## \[Unreleased\]\n(.*?)(?=^## \[|\Z)', (ROOT / 'CHANGELOG.md').read_text(), re.M | re.S).group(1)
+        if 'exposeInternalPorts' in unreleased:
+            texts['CHANGELOG.md'] = ' '.join(unreleased.split())
+        for name, text in texts.items():
+            for words_ in said:
+                with self.subTest(file=name, says=words_):
+                    self.assertIn(words_, text)
+
+    def test_object_store_admin_stays_on_loopback(self):
+        digest = '@sha256:' + 'a' * 64
+        for minor, exposed in itertools.product((54, 55, 56, 57, 58), ('false', 'true')):
+            with self.subTest(version=f'4.{minor}', exposed=exposed):
+                containers, _, _ = self.object_store('--set', f'images.objectStore=example/seaweedfs:4.{minor}{digest}',
+                                                     '--set', f'objectStorage.inCluster.exposeInternalPorts={exposed}')
+                binds = self.seaweedfs_binds(containers['object-store']['args'], (4, minor))
+                self.assertEqual(binds['admin'][1:], ('127.0.0.1', '127.0.0.1'))
+                for server in ('master', 'volume', 'filer', 'S3'):
+                    self.assertEqual(set(binds[server][1:]), {'0.0.0.0' if exposed == 'true' else '127.0.0.1'}, server)
+
     def test_redis_password_is_not_a_process_argument(self):
         passwords = ('plain', 'a "quoted" \\ $HOME `id` \'pass\'', 'caf\u00e9', 'ends in newlines\n\n', 'ends in crlf\r\n', 'one\ntwo\rthree', '\n')
         for engine in ('redis', 'valkey'):

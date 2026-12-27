@@ -248,13 +248,30 @@ The Job waits for Langfuse to make its own organization (`init.orgId`) first, so
 | `networkPolicy.egressExceptCidrs` | Kubernetes flavour only. Internet egress for web and worker (TCP 443 and the configured ports) excludes these ranges; the default is the private and link-local ranges. |
 | `networkPolicy.flavor` | `kubernetes`, `cilium` or `none` |
 | `objectStorage.inCluster.enabled` | Runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) (`mini` mode, S3 on port 8333) as an in-cluster S3 store. It creates its own bucket from the configured bucket name and defaults its own endpoint (`http://langfuse-object-store:8333`); any other endpoint value fails the render. Data is on an `emptyDir`. For kind only. |
-| `objectStorage.inCluster.exposeInternalPorts` | Off by default: SeaweedFS's own servers (master, volume, filer and admin) listen on loopback, and an nginx container in the pod publishes S3 alone. Use `kubectl port-forward deploy/langfuse-object-store 8888` to look at one. When on, they listen on every interface; they ask for no credentials, so keep a network policy in front. |
+| `objectStorage.inCluster.exposeInternalPorts` | Off by default: every SeaweedFS server listens on loopback, and an nginx container in the pod publishes S3 alone. When on, the master, volume, filer and S3 servers listen on every interface; the admin server stays on loopback. Master, volume and filer ask for no credentials, so keep a network policy in front. See [the ports](#object-store-ports). |
 | `objectStorage.mode` | `s3` or `azureBlob` |
 | `oidc.enabled` | Off by default. Adds one generic OpenID Connect provider to the sign-in page, and lets web reach the issuer. See [Single sign-on](chart/langfuse-stack/README.md#single-sign-on). |
 | `postgres.mode` | `inCluster` or `external` |
 | `redis.engine` | `redis` or `valkey` (in-cluster only) |
 | `redis.mode` | `inCluster` or `external` (`redis.port` defaults to 6379) |
 | `webTls.enabled` | Puts a TLS proxy on port 8443 in front of web, for a gateway outside the cluster, with its own Service `langfuse-web-tls`. Allowed client namespaces still reach web on port 3000. |
+
+### Object store ports
+
+The in-cluster object store's pod listens on these ports. `kubectl port-forward deploy/langfuse-object-store 8888` reaches one on loopback: 8888 is the filer, and 12535 is the admin UI.
+
+| Server | Ports | Default | With `exposeInternalPorts` |
+| --- | --- | --- | --- |
+| Master | 9333, 19333 | loopback | every interface |
+| Volume | 9340, 19340 | loopback | every interface |
+| Filer | 8888, 18888 | loopback | every interface |
+| S3 | 8334, 18334 | loopback | every interface |
+| Admin | 12535, 22535, 23646, 33646 | loopback | loopback |
+| nginx (publishes S3) | 8333 | every interface | every interface |
+
+`tests/test_platform_contract.py` checks this table against the rendered arguments.
+
+### Labels and Secrets
 
 Every object carries the seven standard labels (`app.kubernetes.io/name`, `instance`, `component`, `part-of`, `version`, `managed-by` and `helm.sh/chart`). Pod templates omit `version` and `helm.sh/chart` on purpose, so an upgrade does not restart every pod, and selectors use name and component only. Add your own with `commonLabels`, `commonAnnotations`, `podLabels` and `podAnnotations`. The [chart README](chart/langfuse-stack/README.md) is the full consumer contract: the Secret keys, the service ports, the labels, and the flows to allow when you use your own policy with `networkPolicy.flavor: none`.
 
