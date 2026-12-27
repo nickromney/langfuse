@@ -13,13 +13,14 @@ All notable changes to this project are documented here. The format follows [Kee
   - ClickHouse keeps its data on a volume. External PostgreSQL, Redis and object storage are not affected.
 - Langfuse web and worker move from 4.99.0 to 4.101.0, both pinned by tag and digest. The chart `appVersion` follows. PostgreSQL migrations run on start.
 - Redis 8.12.2, Valkey 8.1.13, ClickHouse 26.3.79.6, SeaweedFS 4.58, curl 8.24.0 (smoke hook), OpenTelemetry collector 0.167.0 (kind proof), and rebuilt digests for PostgreSQL 16.16 and BusyBox 1.37.0.
-- The TLS proxy image moves from `nginxinc/nginx-unprivileged` 1.31.7 to `nginx/nginx-unprivileged` 1.31.11. A registry allow-list or mirror needs the new name.
+- The TLS proxy image moves from `nginxinc/nginx-unprivileged` 1.31.7 to `nginx/nginx-unprivileged` 1.31.11. A registry allow-list or mirror needs the new name. The in-cluster object store now uses this image too, so a cluster that runs that store must be able to pull `images.webTls` even with `webTls.enabled` off.
 - The in-cluster object store turns off the admin UI's network bind, the message queue broker and the vector engine, which SeaweedFS 4.58 would otherwise start or expose. A values file that still pins SeaweedFS 4.54 keeps working: the chart passes each flag only to versions that need it.
 - Tools: helm 4.3.3, uv 0.14.0, ruff 0.17.8, shellcheck 0.12.0, kubectl 1.37.4; metrics-server chart 3.14.0; demo app OpenTelemetry 1.46.2, pytest 9.2.0, setuptools 84.2.1.
 
 ### Fixed
 
-- The in-cluster object store no longer starts the SeaweedFS WebDAV, Iceberg and Lance gateways. The chart uses only S3, and WebDAV answered on every interface without authentication. The SeaweedFS master, volume and filer ports still listen on every interface, so keep a network policy in front of the store. The changed arguments replace the store's pod, which empties it; see **Before you upgrade** above.
+- The in-cluster object store no longer starts the SeaweedFS WebDAV, Iceberg and Lance gateways. The chart uses only S3, and WebDAV answered on every interface without authentication. The changed arguments replace the store's pod, which empties it; see **Before you upgrade** above.
+- The in-cluster object store publishes only S3, on port 8333 as before. The other SeaweedFS servers (master, volume, filer and admin) now listen on loopback, behind a small nginx proxy in the same pod that forwards S3. Reach one with `kubectl port-forward deploy/langfuse-object-store 8888`, or set `objectStorage.inCluster.exposeInternalPorts: true` to have them on every interface again.
 - The in-cluster Redis and Valkey password is no longer a process argument. The server reads it from standard input. With Valkey it stayed readable in the process list for as long as the pod ran. The Redis pod restarts once on upgrade; see **Before you upgrade** above.
 - The demo image installs the versions in `uv.lock`. It used to resolve transitive packages again at each build.
 

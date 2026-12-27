@@ -22,7 +22,8 @@ images:
   postgres: docker.io/library/postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
   wait: docker.io/library/busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
   smoke: docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
-  # Used only when webTls.enabled.
+  # nginx: the TLS proxy (webTls.enabled) and the S3 proxy in the object store's
+  # pod (objectStorage.inCluster.enabled).
   webTls: docker.io/nginx/nginx-unprivileged:1.31.11-alpine@sha256:7ed6972cf804e680256d3dabe6e60e74eb47ea5ca385e9bb82e49d534cc9d6c5
   objectStore: docker.io/chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
 
@@ -100,6 +101,13 @@ objectStorage:
     endpoint: ""
   inCluster:
     enabled: false
+    # SeaweedFS also runs master, volume, filer and admin servers. They listen on
+    # loopback, and only S3 (8333) is on the pod address. To look at one, use
+    # `kubectl port-forward deploy/langfuse-object-store 8888`, which reaches loopback.
+    # true makes them listen on every interface as well (admin only before
+    # SeaweedFS 4.56). They ask for no credentials, so keep a network policy in
+    # front of the pod.
+    exposeInternalPorts: false
 
 # Headless initialisation (LANGFUSE_INIT_*). Org must exist before project/user.
 init:

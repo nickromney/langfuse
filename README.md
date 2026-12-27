@@ -248,6 +248,7 @@ The Job waits for Langfuse to make its own organization (`init.orgId`) first, so
 | `networkPolicy.egressExceptCidrs` | Kubernetes flavour only. Internet egress for web and worker (TCP 443 and the configured ports) excludes these ranges; the default is the private and link-local ranges. |
 | `networkPolicy.flavor` | `kubernetes`, `cilium` or `none` |
 | `objectStorage.inCluster.enabled` | Runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) (`mini` mode, S3 on port 8333) as an in-cluster S3 store. It creates its own bucket from the configured bucket name and defaults its own endpoint (`http://langfuse-object-store:8333`); any other endpoint value fails the render. Data is on an `emptyDir`. For kind only. |
+| `objectStorage.inCluster.exposeInternalPorts` | Off by default: SeaweedFS's own servers (master, volume, filer and admin) listen on loopback, and an nginx container in the pod publishes S3 alone. Use `kubectl port-forward deploy/langfuse-object-store 8888` to look at one. When on, they listen on every interface; they ask for no credentials, so keep a network policy in front. |
 | `objectStorage.mode` | `s3` or `azureBlob` |
 | `oidc.enabled` | Off by default. Adds one generic OpenID Connect provider to the sign-in page, and lets web reach the issuer. See [Single sign-on](chart/langfuse-stack/README.md#single-sign-on). |
 | `postgres.mode` | `inCluster` or `external` |
@@ -280,7 +281,7 @@ Every image is pinned by exact tag and full `sha256:` digest. The table shortens
 | PostgreSQL | `docker.io/library/postgres:16.16-alpine@sha256:e7642ac3e515...` | chart `values.yaml` | Used only in `inCluster` mode; major 16 |
 | Redis | `docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1f...` | chart `values.yaml` | Langfuse v4 needs Redis 7.0 or later |
 | Smoke hook | `docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b752...` | chart `values.yaml` | Used only when `bootstrap.enabled` |
-| TLS proxy | `docker.io/nginx/nginx-unprivileged:1.31.11-alpine@sha256:7ed6972cf804...` | chart `values.yaml` | Used only when `webTls.enabled` |
+| TLS proxy | `docker.io/nginx/nginx-unprivileged:1.31.11-alpine@sha256:7ed6972cf804...` | chart `values.yaml` | Used when `webTls.enabled`, and as the S3 proxy when `objectStorage.inCluster.enabled` |
 | Valkey | `docker.io/valkey/valkey:8.1.13-alpine@sha256:082126f460d6...` | chart `values.yaml` | Langfuse v4 needs Valkey 8.0 or later |
 
 The metrics-server Helm chart that `make up` installs is pinned by version in `scripts/common.sh`. `make check-versions` checks that it is set. The demo app's OpenTelemetry Python packages (`opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`) are pinned at 1.46.2 in `apps/otel-demo/pyproject.toml`. Tool versions are in `mise.toml`.
@@ -299,6 +300,8 @@ In the 12-check run earlier on 2026-12-07 (before the Pod Security check was add
 | Object store (SeaweedFS) | 161 MiB | 512 MiB |
 | PostgreSQL | 52 MiB | 512 MiB |
 | Redis | 14 MiB | 256 MiB |
+
+The object store's pod has since gained a small nginx proxy (64 MiB limit), which these runs did not measure.
 
 Those six containers add up to about 2.2 GiB. In an earlier run the same day the whole kind node, including Kubernetes system pods and the collector, used about 3.7 GiB.
 

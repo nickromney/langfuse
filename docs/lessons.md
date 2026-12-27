@@ -62,6 +62,12 @@ Verified by: `tests/test_platform_contract.py` (`test_lessons_the_chart_acts_on`
 - **Cause.** The SeaweedFS image entrypoint starts as root, fixes the ownership of `/data` and drops privileges. Running as root violates the restricted profile. Running the container directly as its `seaweed` user (uid 1000) works, because the entrypoint skips the root-only step. With a read-only root filesystem the server then cannot create its sockets under `/tmp`.
 - **What the chart does.** Runs the object store as uid 1000 with a read-only root filesystem and writable `emptyDir` volumes at `/data` and `/tmp`. The kind proof labels its namespaces `pod-security.kubernetes.io/enforce: restricted`, and the first check in `scripts/verify.sh` confirms it.
 
+### SeaweedFS servers share one bind address
+
+- **Symptom.** Publishing S3 from `weed mini` also publishes the master, volume and filer servers, which ask for no credentials.
+- **Cause.** `-ip.bind` applies to every server that `mini` starts, and there is no separate address for S3. Its S3 gRPC port follows the S3 address too, so splitting the gateway out does not leave S3 alone on the network either.
+- **What the chart does.** Binds SeaweedFS to loopback and runs nginx in the same pod as a TCP proxy from port 8333 to its S3 server. TCP, not HTTP, so the signed `Host` header arrives unchanged. The store's readiness check runs inside its container, because the kubelet cannot reach loopback. `objectStorage.inCluster.exposeInternalPorts` puts the other servers back on every interface. `tests/test_platform_contract.py` checks both renders.
+
 ## Stateful components
 
 ### ClickHouse memory, and no Keeper or operator

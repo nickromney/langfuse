@@ -219,6 +219,43 @@ class PlatformContract(unittest.TestCase):
         for flag in ('-webdav=false', '-s3.port.iceberg=0', '-s3.port.lance=0'):
             self.assertIn(flag, args)
 
+    def object_store(self, *args):
+        objects = render('-f', 'deploy/kind/values.yaml', *args)
+        (store,) = [pod_template(o)['spec'] for o in objects if o['kind'] == 'Deployment' and o['metadata']['name'] == 'langfuse-object-store']
+        (config,) = [o['data']['nginx.conf'] for o in objects if o['kind'] == 'ConfigMap' and o['metadata']['name'] == 'langfuse-object-store']
+        (service,) = [o['spec'] for o in objects if o['kind'] == 'Service' and o['metadata']['name'] == 'langfuse-object-store']
+        return {c['name']: c for c in store['containers']}, config, service
+
+    def test_object_store_listens_on_loopback_behind_an_s3_proxy(self):
+        # Every SeaweedFS server shares -ip.bind, so only a proxy can publish S3 without the rest.
+        for flavor in ('kubernetes', 'cilium', 'none'):
+            with self.subTest(flavor=flavor):
+                containers, config, service = self.object_store('--set', f'networkPolicy.flavor={flavor}')
+                self.assertEqual(sorted(containers), ['object-store', 'object-store-proxy'])
+                store, proxy = containers['object-store'], containers['object-store-proxy']
+                binds = [a for a in store['args'] if a.startswith(('-ip=', '-ip.bind='))]
+                self.assertEqual(binds, ['-ip=127.0.0.1', '-ip.bind=127.0.0.1'])
+                self.assertNotIn('0.0.0.0', ' '.join(store['args']))
+                self.assertNotIn('ports', store)
+                # The one port on the pod address is S3, and it leads to the store's S3 server.
+                self.assertEqual(proxy['ports'], [{'name': 's3', 'containerPort': 8333}])
+                self.assertEqual([(p['port'], p['targetPort']) for p in service['ports']], [(8333, 's3')])
+                self.assertEqual(re.findall(r'listen (\S+);', config + proxy['command'][-1]), ['8333', '[::]:8333'])
+                (upstream,) = re.findall(r'proxy_pass (\S+);', config)
+                (s3_port,) = [a.split('=')[1] for a in store['args'] if a.startswith('-s3.port=')]
+                self.assertEqual(upstream, f'127.0.0.1:{s3_port}')
+                # The kubelet cannot reach loopback, and the proxy answers before the store does.
+                self.assertEqual(store['readinessProbe']['exec']['command'], ['nc', '-z', '-w', '2', '127.0.0.1', s3_port])
+
+    def test_object_store_internal_ports_can_be_exposed(self):
+        containers, config, service = self.object_store('--set', 'objectStorage.inCluster.exposeInternalPorts=true')
+        args = containers['object-store']['args']
+        # Without -ip, SeaweedFS advertises the pod address, which other pods can reach.
+        self.assertEqual([a for a in args if a.startswith('-ip')], ['-ip.bind=0.0.0.0'])
+        default, default_config, default_service = self.object_store()
+        self.assertEqual([a for a in args if not a.startswith('-ip')], [a for a in default['object-store']['args'] if not a.startswith('-ip')])
+        self.assertEqual((config, service, containers['object-store-proxy']), (default_config, default_service, default['object-store-proxy']))
+
     def test_redis_password_is_not_a_process_argument(self):
         passwords = ('plain', 'a "quoted" \\ $HOME `id` \'pass\'', 'caf\u00e9', 'ends in newlines\n\n', 'ends in crlf\r\n', 'one\ntwo\rthree', '\n')
         for engine in ('redis', 'valkey'):

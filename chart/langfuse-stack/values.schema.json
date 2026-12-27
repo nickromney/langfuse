@@ -16,6 +16,9 @@
           "properties": {
             "enabled": {
               "type": "boolean"
+            },
+            "exposeInternalPorts": {
+              "type": "boolean"
             }
           },
           "additionalProperties": true

@@ -117,7 +117,7 @@ class ChartTests(unittest.TestCase):
     def test_object_store_flags_follow_the_seaweedfs_version(self):
         # 4.54 is the pin of chart 0.4.0; its mini exits on -mq.broker, which 4.57 added.
         admin, engines = ['-admin.allowInsecureBind=false'], ['-mq.broker=false', '-vector=false']
-        base = ['mini', '-ip.bind=0.0.0.0', '-webdav=false', '-s3.port.iceberg=0', '-s3.port.lance=0']
+        base = ['mini', '-ip=127.0.0.1', '-ip.bind=127.0.0.1', '-s3.port=8334', '-webdav=false', '-s3.port.iceberg=0', '-s3.port.lance=0']
         digest = '@sha256:' + 'a' * 64
         cases = ((None, base + admin + engines),
                  ('docker.io/chrislusf/seaweedfs:4.54' + digest, base),
@@ -487,6 +487,7 @@ class ConsumerCompatibilityTests(unittest.TestCase):
     def test_schema_and_extension(self):
         for value in ('objectStorage.mode=bad', 'postgres.mode=bad', 'redis.mode=bad',
                       'redis.engine=bad', 'networkPolicy.flavor=bad', 'webTls.enabled=wrong', 'init.syncUserPassword=wrong', 'init.projectPublicKey=demo',
+                      'objectStorage.inCluster.exposeInternalPorts=wrong', 'objectStorage.inCluster.exposeInternalPorts=0.0.0.0',
                       'network.webIngressFromCIDRs=wrong'):
             self.assertNotEqual(render('--set', value).returncode, 0, value)
         self.assertEqual(render('--set', 'chartChecksum=legacy').returncode, 0)
