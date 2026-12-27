@@ -457,7 +457,8 @@ class PlatformContract(unittest.TestCase):
         self.assertEqual(len(rows), len(default))
 
         # Every other text that names the option says the same thing in the same words.
-        said = [f"{', '.join(opened[:-1])} and {opened[-1]} servers listen on every interface", f'the {kept[0]} server stays on loopback']
+        said = [f"{', '.join(opened[:-1])} and {opened[-1]} servers listen on every interface", f'the {kept[0]} server stays on loopback',
+                'It changes the listen address only']
         texts = {name: ' '.join(re.sub(r'^\s*# ?', '', (ROOT / name).read_text(), flags=re.M).split())
                  for name in ('README.md', 'chart/langfuse-stack/values.yaml', 'docs/lessons.md', 'chart/langfuse-stack/README.md')}
         # A released entry is history; only the one being written has to match.

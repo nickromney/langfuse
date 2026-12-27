@@ -106,8 +106,11 @@ objectStorage:
     # `kubectl port-forward deploy/langfuse-object-store 8888`, which reaches loopback
     # (8888 is the filer, 12535 the admin UI).
     # When true, the master, volume, filer and S3 servers listen on every interface;
-    # the admin server stays on loopback. Master, volume and filer ask for no
-    # credentials, so keep a network policy in front of the pod.
+    # the admin server stays on loopback. It changes the listen address only: the
+    # Service, the container ports and the chart's network policies still open 8333
+    # alone. So another pod reaches the rest by pod address, and only under
+    # networkPolicy.flavor none or a policy of your own that admits it. Master, volume
+    # and filer ask for no credentials: admit only clients you trust with all the data.
     exposeInternalPorts: false
 
 # Headless initialisation (LANGFUSE_INIT_*). Org must exist before project/user.

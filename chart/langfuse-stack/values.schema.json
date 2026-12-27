@@ -18,7 +18,8 @@
               "type": "boolean"
             },
             "exposeInternalPorts": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Bind address only: the Service, container ports and network policies still open 8333 alone."
             }
           },
           "additionalProperties": true

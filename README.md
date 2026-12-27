@@ -248,7 +248,7 @@ The Job waits for Langfuse to make its own organization (`init.orgId`) first, so
 | `networkPolicy.egressExceptCidrs` | Kubernetes flavour only. Internet egress for web and worker (TCP 443 and the configured ports) excludes these ranges; the default is the private and link-local ranges. |
 | `networkPolicy.flavor` | `kubernetes`, `cilium` or `none` |
 | `objectStorage.inCluster.enabled` | Runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) (`mini` mode, S3 on port 8333) as an in-cluster S3 store. It creates its own bucket from the configured bucket name and defaults its own endpoint (`http://langfuse-object-store:8333`); any other endpoint value fails the render. Data is on an `emptyDir`. For kind only. |
-| `objectStorage.inCluster.exposeInternalPorts` | Off by default: every SeaweedFS server listens on loopback, and an nginx container in the pod publishes S3 alone. When on, the master, volume, filer and S3 servers listen on every interface; the admin server stays on loopback. Master, volume and filer ask for no credentials, so keep a network policy in front. See [the ports](#object-store-ports). |
+| `objectStorage.inCluster.exposeInternalPorts` | Off by default: every SeaweedFS server listens on loopback, and an nginx container in the pod publishes S3 alone. When on, the master, volume, filer and S3 servers listen on every interface; the admin server stays on loopback. It changes the listen address only, and opens no Service port, container port or network policy. See [the ports](#object-store-ports) before you turn it on. |
 | `objectStorage.mode` | `s3` or `azureBlob` |
 | `oidc.enabled` | Off by default. Adds one generic OpenID Connect provider to the sign-in page, and lets web reach the issuer. See [Single sign-on](chart/langfuse-stack/README.md#single-sign-on). |
 | `postgres.mode` | `inCluster` or `external` |
@@ -272,6 +272,12 @@ That is enough to look at a server, with no option set.
 | Volume | 9340, 19340 | loopback | every interface |
 
 Each server has an HTTP port, and a gRPC port 10000 above it. Admin answers on two pairs.
+
+`exposeInternalPorts` is for a client in another pod, such as `weed shell`, that has to reach a server other than S3. It changes the listen address only, and with it the address the servers tell clients to use, from loopback to the pod's:
+
+- The Service still has port 8333 alone, and the store's container still declares no port. Reach a server on the pod's IP address.
+- With `networkPolicy.flavor` set to `kubernetes` or `cilium`, the chart's policy for the pod still admits only TCP 8333 from web and worker, so the option alone gives no other pod a way in. This holds where your cluster enforces network policies. Add a policy of your own that admits your client to the ports it needs.
+- With `networkPolicy.flavor: none`, whatever policy you run decides. With no policy, every pod in the cluster can reach the ports in the last column that say "every interface".
 
 What the servers ask of a caller:
 
