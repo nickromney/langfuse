@@ -114,6 +114,27 @@ class ChartTests(unittest.TestCase):
         self.assertIn('LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"', result.stdout)
         self.assertNotEqual(render('--set', 'objectStorage.inCluster.enabled=true', '--set', 'objectStorage.s3.endpoint=https://bad.example').returncode, 0)
 
+    def test_object_store_flags_follow_the_seaweedfs_version(self):
+        # 4.54 is the pin of chart 0.4.0; its mini exits on -mq.broker, which 4.57 added.
+        admin, engines = ['-admin.allowInsecureBind=false'], ['-mq.broker=false', '-vector=false']
+        base = ['mini', '-ip=127.0.0.1', '-ip.bind=127.0.0.1', '-s3.port=8334', '-webdav=false', '-s3.port.iceberg=0', '-s3.port.lance=0']
+        digest = '@sha256:' + 'a' * 64
+        cases = ((None, base + admin + engines),
+                 ('docker.io/chrislusf/seaweedfs:4.54' + digest, base),
+                 ('registry.example:5000/seaweedfs:4.54-full' + digest, base),
+                 ('example:4.56' + digest, base + admin),
+                 ('example:4.57' + digest, base + admin + engines),
+                 ('registry.example:5000/seaweedfs:4.58-full' + digest, base + admin + engines),
+                 ('example:5.0.1' + digest, base + admin + engines))
+        for image, expected in cases:
+            with self.subTest(image=image):
+                args = ['--set', f'images.objectStore={image}'] if image else []
+                result = render('--set', 'objectStorage.inCluster.enabled=true', *args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                store = next(doc for doc in result.stdout.split('---\n') if 'kind: Deployment' in doc and 'name: langfuse-object-store' in doc)
+                block = store.split('          args:\n')[1].split('          env:\n')[0]
+                self.assertEqual(re.findall(r'^ +- (\S+)$', block, re.M), expected)
+
     def test_external_egress(self):
         args = ['--set', 'postgres.mode=external', '--set', 'postgres.host=db.example', '--set', 'redis.mode=external', '--set', 'redis.host=redis.example', '--set', 'network.externalPostgresCidrs[0]=10.1.0.0/16', '--set', 'network.externalRedisCidrs[0]=10.2.0.0/16', '--set', 'llmEgressHosts[0]=llm.example', '--set', 'llmEgressPort=8444', '--set', 'objectStorage.s3.endpoint=https://store.example:9443']
         result = render(*args)
@@ -466,6 +487,7 @@ class ConsumerCompatibilityTests(unittest.TestCase):
     def test_schema_and_extension(self):
         for value in ('objectStorage.mode=bad', 'postgres.mode=bad', 'redis.mode=bad',
                       'redis.engine=bad', 'networkPolicy.flavor=bad', 'webTls.enabled=wrong', 'init.syncUserPassword=wrong', 'init.projectPublicKey=demo',
+                      'objectStorage.inCluster.exposeInternalPorts=wrong', 'objectStorage.inCluster.exposeInternalPorts=0.0.0.0',
                       'network.webIngressFromCIDRs=wrong'):
             self.assertNotEqual(render('--set', value).returncode, 0, value)
         self.assertEqual(render('--set', 'chartChecksum=legacy').returncode, 0)

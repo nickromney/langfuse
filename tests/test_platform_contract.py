@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import itertools
 import json
@@ -7,6 +8,28 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+
+# What `weed mini` does when no flag says otherwise, for each SeaweedFS version the chart is checked against: the
+# default of each flag, and the line of weed/command/mini.go at that tag that sets it, for example
+# https://github.com/seaweedfs/seaweedfs/blob/4.58/weed/command/mini.go#L61. This is the only place these numbers are
+# written down. A new version needs an entry of its own: read the file at its tag, and look for new listeners too.
+SEAWEEDFS_DEFAULTS = {
+    (4, 54): {'-master.port': (9333, 449), '-filer.port': (8888, 475), '-volume.port': (9340, 504), '-s3.port': (8333, 537),
+              '-admin.port': (12535, 61), '-admin.port.legacy': (23646, 62), 'GrpcPortOffset': (10000, 59),
+              '-admin.allowInsecureBind': ('false', 607), '-admin.worker.ip': ('127.0.0.1', 608)},
+    (4, 55): {'-master.port': (9333, 450), '-filer.port': (8888, 476), '-volume.port': (9340, 505), '-s3.port': (8333, 538),
+              '-admin.port': (12535, 61), '-admin.port.legacy': (23646, 62), 'GrpcPortOffset': (10000, 59),
+              '-admin.allowInsecureBind': ('false', 612), '-admin.worker.ip': ('127.0.0.1', 613)},
+    (4, 56): {'-master.port': (9333, 451), '-filer.port': (8888, 477), '-volume.port': (9340, 507), '-s3.port': (8333, 540),
+              '-admin.port': (12535, 61), '-admin.port.legacy': (23646, 62), 'GrpcPortOffset': (10000, 59),
+              '-admin.allowInsecureBind': ('true', 615), '-admin.worker.ip': ('127.0.0.1', 616)},
+    (4, 57): {'-master.port': (9333, 457), '-filer.port': (8888, 483), '-volume.port': (9340, 513), '-s3.port': (8333, 546),
+              '-admin.port': (12535, 61), '-admin.port.legacy': (23646, 62), 'GrpcPortOffset': (10000, 59),
+              '-admin.allowInsecureBind': ('true', 652), '-admin.worker.ip': ('127.0.0.1', 653)},
+    (4, 58): {'-master.port': (9333, 457), '-filer.port': (8888, 483), '-volume.port': (9340, 514), '-s3.port': (8333, 547),
+              '-admin.port': (12535, 61), '-admin.port.legacy': (23646, 62), 'GrpcPortOffset': (10000, 59),
+              '-admin.allowInsecureBind': ('true', 654), '-admin.worker.ip': ('127.0.0.1', 655)},
+}
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHART = ROOT / 'chart/langfuse-stack'
@@ -211,6 +234,288 @@ class PlatformContract(unittest.TestCase):
         for volume in mounts.values():
             self.assertIn('emptyDir', volume)
         self.assertEqual([o['metadata']['name'] for o in render() if o['kind'] in ('Deployment', 'Service') and 'object-store' in o['metadata']['name']], [])
+
+    def test_object_store_serves_no_unused_gateways(self):
+        # mini turns these on by default and binds them to every interface; the chart uses S3 only.
+        (store,) = [o for o in self.kind_render() if o['kind'] == 'Deployment' and o['metadata']['name'] == 'langfuse-object-store']
+        args = store['spec']['template']['spec']['containers'][0]['args']
+        for flag in ('-webdav=false', '-s3.port.iceberg=0', '-s3.port.lance=0'):
+            self.assertIn(flag, args)
+
+    def object_store(self, *args):
+        objects = render('-f', 'deploy/kind/values.yaml', *args)
+        (store,) = [pod_template(o)['spec'] for o in objects if o['kind'] == 'Deployment' and o['metadata']['name'] == 'langfuse-object-store']
+        (config,) = [o['data']['nginx.conf'] for o in objects if o['kind'] == 'ConfigMap' and o['metadata']['name'] == 'langfuse-object-store']
+        (service,) = [o['spec'] for o in objects if o['kind'] == 'Service' and o['metadata']['name'] == 'langfuse-object-store']
+        return {c['name']: c for c in store['containers']}, config, service
+
+    def test_object_store_listens_on_loopback_behind_an_s3_proxy(self):
+        # Every SeaweedFS server shares -ip.bind, so only a proxy can publish S3 without the rest.
+        for flavor in ('kubernetes', 'cilium', 'none'):
+            with self.subTest(flavor=flavor):
+                containers, config, service = self.object_store('--set', f'networkPolicy.flavor={flavor}')
+                self.assertEqual(sorted(containers), ['object-store', 'object-store-proxy'])
+                store, proxy = containers['object-store'], containers['object-store-proxy']
+                binds = [a for a in store['args'] if a.startswith(('-ip=', '-ip.bind='))]
+                self.assertEqual(binds, ['-ip=127.0.0.1', '-ip.bind=127.0.0.1'])
+                self.assertNotIn('0.0.0.0', ' '.join(store['args']))
+                self.assertNotIn('ports', store)
+                # The one port on the pod address is S3, and it leads to the store's S3 server.
+                self.assertEqual(proxy['ports'], [{'name': 's3', 'containerPort': 8333}])
+                self.assertEqual([(p['port'], p['targetPort']) for p in service['ports']], [(8333, 's3')])
+                self.assertEqual(re.findall(r'listen (\S+);', config + proxy['command'][-1]), ['8333', '[::]:8333'])
+                (upstream,) = re.findall(r'proxy_pass (\S+);', config)
+                (s3_port,) = [a.split('=')[1] for a in store['args'] if a.startswith('-s3.port=')]
+                self.assertEqual(upstream, f'127.0.0.1:{s3_port}')
+                # The kubelet cannot reach loopback, and the proxy answers before the store does.
+                self.assertEqual(store['readinessProbe']['exec']['command'], ['nc', '-z', '-w', '2', '127.0.0.1', s3_port])
+
+    def test_object_store_internal_ports_can_be_exposed(self):
+        containers, config, service = self.object_store('--set', 'objectStorage.inCluster.exposeInternalPorts=true')
+        args = containers['object-store']['args']
+        # Without -ip, SeaweedFS advertises the pod address, which other pods can reach.
+        self.assertEqual([a for a in args if a.startswith('-ip')], ['-ip.bind=0.0.0.0'])
+        default, default_config, default_service = self.object_store()
+        self.assertEqual([a for a in args if not a.startswith('-ip')], [a for a in default['object-store']['args'] if not a.startswith('-ip')])
+        self.assertEqual((config, service, containers['object-store-proxy']), (default_config, default_service, default['object-store-proxy']))
+
+    def seaweedfs_defaults(self, image):
+        version = re.search(r':(\d+)\.(\d+)[^:@]*@sha256:', image)
+        self.assertIsNotNone(version, image)
+        version = tuple(map(int, version.groups()))
+        self.assertIn(version, SEAWEEDFS_DEFAULTS, f'no entry for {image}: read weed/command/mini.go at that tag, then add one')
+        return version, {name: default for name, (default, _) in SEAWEEDFS_DEFAULTS[version].items()}
+
+    def seaweedfs_binds(self, store):
+        """Return {server: (ports, HTTP address, gRPC address)} for the rendered object-store container."""
+        version, defaults = self.seaweedfs_defaults(store['image'])
+        args = store['args']
+        self.assertEqual(args[0], 'mini')
+        flags = dict(a.split('=', 1) for a in args[1:])
+        self.assertEqual(len(flags), len(args) - 1, 'a flag is given twice')
+        value = lambda flag: type(defaults[flag])(flags.get(flag, defaults[flag]))
+        bind = flags['-ip.bind']
+        # Admin follows -ip.bind only when told to. Its gRPC address is a flag of its own.
+        admin = (bind if value('-admin.allowInsecureBind') != 'false' else '127.0.0.1', value('-admin.worker.ip'))
+        binds = {}
+        for server, names in {'master': ['-master.port'], 'volume': ['-volume.port'], 'filer': ['-filer.port'], 'S3': ['-s3.port'],
+                              'admin': ['-admin.port', '-admin.port.legacy']}.items():
+            ports = [p for name in names for p in (value(name), value(name) + defaults['GrpcPortOffset'])]
+            binds[server] = (ports, *(admin if server == 'admin' else (bind, bind)))
+        return binds
+
+    def store_objects(self, *args):
+        return render('-f', 'deploy/kind/values.yaml', *args)
+
+    def check_object_store(self, objects, exposed):
+        """Hold everything that decides what the object store's pod listens on, and who can reach it, to a list.
+
+        What is not on a list here fails, because it could open or move a listener: SeaweedFS reads flags,
+        WEED_* variables and /etc/seaweedfs/*.toml alike. Add to a list only together with the README's port table.
+        """
+        (store,) = [pod_template(o)['spec'] for o in objects if o['kind'] == 'Deployment' and o['metadata']['name'] == 'langfuse-object-store']
+        for name in ('hostNetwork', 'hostPID', 'hostIPC', 'shareProcessNamespace'):
+            self.assertIn(store.pop(name, False), (False,), name)
+        self.assertEqual(set(store), {'automountServiceAccountToken', 'securityContext', 'containers', 'volumes'})
+        self.assertEqual([c['name'] for c in store['containers']], ['object-store', 'object-store-proxy'])
+        seaweed, proxy = store['containers']
+
+        # No command, envFrom, ports or lifecycle hook: the image's entrypoint runs `weed` with these arguments alone.
+        self.assertEqual(set(seaweed), {'name', 'image', 'args', 'env', 'readinessProbe', 'resources', 'securityContext', 'volumeMounts'})
+        version, _ = self.seaweedfs_defaults(seaweed['image'])
+        expected = ['mini', *(['-ip.bind=0.0.0.0'] if exposed else ['-ip=127.0.0.1', '-ip.bind=127.0.0.1']),
+                    '-s3.port=8334', '-webdav=false', '-s3.port.iceberg=0', '-s3.port.lance=0']
+        if version >= (4, 56):
+            expected.append('-admin.allowInsecureBind=false')
+        if version >= (4, 57):
+            expected += ['-mq.broker=false', '-vector=false']
+        self.assertEqual(seaweed['args'], expected)
+        self.assertEqual([(e['name'], sorted(set(e) - {'name'})) for e in seaweed['env']],
+                         [('AWS_ACCESS_KEY_ID', ['valueFrom']), ('AWS_SECRET_ACCESS_KEY', ['valueFrom']), ('S3_BUCKET', ['value'])])
+        self.assertEqual({m['mountPath']: m['name'] for m in seaweed['volumeMounts']}, {'/tmp': 'tmp', '/data': 'data'})
+        self.assertEqual(sorted(json.dumps(v, sort_keys=True) for v in store['volumes']), sorted(json.dumps(v, sort_keys=True) for v in (
+            {'name': 'tmp', 'emptyDir': {}}, {'name': 'data', 'emptyDir': {}}, {'name': 'proxy-config', 'configMap': {'name': 'langfuse-object-store'}},
+            {'name': 'proxy-tmp', 'emptyDir': {'sizeLimit': '16Mi'}})))
+
+        # The proxy publishes S3 and nothing else, on 8333.
+        self.assertEqual(set(proxy), {'name', 'image', 'command', 'ports', 'readinessProbe', 'resources', 'securityContext', 'volumeMounts'})
+        self.assertEqual(proxy['ports'], [{'name': 's3', 'containerPort': 8333}])
+        self.assertEqual(proxy['command'][:2], ['sh', '-c'])
+        self.assertEqual(proxy['command'][2].splitlines(), ["if [ -f /proc/net/if_inet6 ]; then echo 'listen [::]:8333;' > /tmp/listen-ipv6.conf; fi",
+                                                            "exec nginx -g 'daemon off;'"])
+        self.assertEqual({m['mountPath']: m['name'] for m in proxy['volumeMounts']}, {'/etc/nginx/nginx.conf': 'proxy-config', '/tmp': 'proxy-tmp'})
+        (config,) = [o['data'] for o in objects if o['kind'] == 'ConfigMap' and o['metadata']['name'] == 'langfuse-object-store']
+        self.assertEqual(list(config), ['nginx.conf'])
+        directives = re.sub(r'#.*', '', config['nginx.conf'])
+        self.assertEqual(re.findall(r'\b(listen|include|proxy_pass)\s+([^;]+);', directives),
+                         [('listen', '8333'), ('include', '/tmp/listen-ipv6*.conf'), ('proxy_pass', '127.0.0.1:8334')])
+
+        # One Service leads to the pod, and it has the one port. A policy of the chart, where there is one, admits only that.
+        labels = {'app.kubernetes.io/name': 'langfuse', 'app.kubernetes.io/component': 'object-store'}
+        services = [o['spec'] for o in objects if o['kind'] == 'Service' and o['spec']['selector'].items() <= labels.items()]
+        self.assertEqual(services, [{'selector': labels, 'ports': [{'name': 's3', 'port': 8333, 'targetPort': 's3'}]}])
+        admitted = []
+        for o in objects:
+            if o['kind'] == 'NetworkPolicy' and 'Ingress' in o['spec']['policyTypes']:
+                selector = o['spec']['podSelector']
+                self.assertLessEqual(set(selector), {'matchLabels'}, o['metadata']['name'])
+                if selector.get('matchLabels', {}).items() <= labels.items():
+                    admitted += [(p['protocol'], str(p['port'])) for rule in o['spec'].get('ingress', []) for p in rule['ports']]
+            if o['kind'] == 'CiliumNetworkPolicy' and o['spec']['endpointSelector'].get('matchLabels', {}).items() <= labels.items() \
+                    and 'matchExpressions' not in o['spec']['endpointSelector']:
+                admitted += [(p['protocol'], str(p['port'])) for rule in o['spec'].get('ingress', []) for to in rule.get('toPorts', []) for p in to['ports']]
+        policies = any(o['kind'] in ('NetworkPolicy', 'CiliumNetworkPolicy') for o in objects)
+        self.assertEqual(admitted, [('TCP', '8333')] if policies else [])
+
+    def test_object_store_configuration_is_exactly_what_is_documented(self):
+        for flavor, tls in itertools.product(('kubernetes', 'cilium', 'none'), ('false', 'true')):
+            renders = []
+            for exposed in ('false', 'true'):
+                with self.subTest(flavor=flavor, tls=tls, exposed=exposed):
+                    objects = self.store_objects('--set', f'networkPolicy.flavor={flavor}', '--set', f'webTls.enabled={tls}', '--set', 'webTls.secretName=tls',
+                                                 '--set', f'objectStorage.inCluster.exposeInternalPorts={exposed}')
+                    self.check_object_store(copy.deepcopy(objects), exposed == 'true')
+                    renders.append(objects)
+            # The option changes the listen address and nothing else in the whole chart: no Service, container port or policy.
+            with self.subTest(flavor=flavor, tls=tls, differs='only in the listen address'):
+                for objects in renders:
+                    (store,) = [o for o in objects if o['kind'] == 'Deployment' and o['metadata']['name'] == 'langfuse-object-store']
+                    seaweed = store['spec']['template']['spec']['containers'][0]
+                    seaweed['args'] = [a for a in seaweed['args'] if not a.startswith(('-ip=', '-ip.bind='))]
+                self.assertEqual(*renders)
+
+    def test_object_store_check_refuses_any_other_configuration(self):
+        def pod(objects):
+            return next(pod_template(o)['spec'] for o in objects if o['kind'] == 'Deployment' and o['metadata']['name'] == 'langfuse-object-store')
+
+        def spec(objects, kind, name):
+            return next(o['spec'] for o in objects if (o['kind'], o['metadata']['name']) == (kind, name))
+        flag = lambda *flags: lambda o: pod(o)['containers'][0]['args'].extend(flags)
+        first = lambda **fields: lambda o: pod(o)['containers'][0].update(fields)
+        changes = {
+            'envFrom': first(envFrom=[{'configMapRef': {'name': 'settings'}}]),
+            'command': first(command=['sh', '-c', 'exec /entrypoint.sh "$@" -filer.port=9999 -ip.bind=0.0.0.0', '--']),
+            'hostNetwork': lambda o: pod(o).update(hostNetwork=True),
+            'hostPID': lambda o: pod(o).update(hostPID=True),
+            'hostIPC': lambda o: pod(o).update(hostIPC=True),
+            'a WEED_ variable': lambda o: pod(o)['containers'][0]['env'].append({'name': 'WEED_IP_BIND', 'value': '0.0.0.0'}),
+            'a container port': first(ports=[{'containerPort': 8888}]),
+            'a host port': lambda o: pod(o)['containers'][1]['ports'][0].update(hostPort=8333),
+            'a lifecycle hook': first(lifecycle={'postStart': {'exec': {'command': ['weed', 'filer']}}}),
+            'another container': lambda o: pod(o)['containers'].append({'name': 'extra', 'image': 'x'}),
+            'an init container': lambda o: pod(o).update(initContainers=[{'name': 'extra', 'image': 'x', 'restartPolicy': 'Always'}]),
+            'a settings file': lambda o: pod(o)['containers'][0]['volumeMounts'].append({'name': 'tmp', 'mountPath': '/etc/seaweedfs'}),
+            'a moved port': flag('-filer.port=9999'), 'a moved gRPC port': flag('-filer.port.grpc=9999'),
+            'a flag twice': flag('-ip.bind=0.0.0.0'), 'an unknown flag': flag('-new.port=1'), 'a double dash': flag('--ip.bind=0.0.0.0'),
+            'another nginx server': lambda o: next(x for x in o if x['kind'] == 'ConfigMap' and x['metadata']['name'] == 'langfuse-object-store')['data'].update(
+                {'nginx.conf': 'stream { server { listen 8333; include /tmp/listen-ipv6*.conf; proxy_pass 127.0.0.1:8334; } server { listen 8888; proxy_pass 127.0.0.1:8888; } }'}),
+            'a Service port': lambda o: spec(o, 'Service', 'langfuse-object-store')['ports'].append({'name': 'filer', 'port': 8888}),
+            'a node port': lambda o: spec(o, 'Service', 'langfuse-object-store').update(type='NodePort'),
+            'another Service': lambda o: o.append({'kind': 'Service', 'metadata': {'name': 'extra'}, 'spec': {'selector': {'app.kubernetes.io/component': 'object-store'}, 'ports': []}}),
+            'a policy port': lambda o: spec(o, 'NetworkPolicy', 'langfuse-allow-object-store')['ingress'][0]['ports'].append({'port': 8888, 'protocol': 'TCP'}),
+            'an unknown version': first(image='example/seaweedfs:4.60@sha256:' + 'a' * 64),
+        }
+        objects = self.store_objects()
+        self.check_object_store(copy.deepcopy(objects), False)
+        for name, change in changes.items():
+            with self.subTest(change=name):
+                changed = copy.deepcopy(objects)
+                change(changed)
+                self.assertNotEqual(changed, objects)
+                with self.assertRaises(AssertionError):
+                    self.check_object_store(changed, False)
+
+    def test_seaweedfs_version_is_one_the_port_table_was_checked_against(self):
+        images = yaml_docs((CHART / 'values.yaml').read_text())[0]['images']
+        self.seaweedfs_defaults(images['objectStore'])
+        for image in ('example/seaweedfs:4.60', 'example/seaweedfs:5.58', 'example/seaweedfs:4.5'):
+            with self.subTest(image=image), self.assertRaisesRegex(AssertionError, 'no entry for'):
+                self.seaweedfs_defaults(f"{image}@sha256:{'a' * 64}")
+
+    def test_object_store_listeners_match_the_docs(self):
+        on = ('--set', 'objectStorage.inCluster.exposeInternalPorts=true')
+        words = {'127.0.0.1': 'loopback', '0.0.0.0': 'every interface'}
+        columns = []
+        for args in ((), on):
+            containers, config, _ = self.object_store(*args)
+            store = containers['object-store']
+            binds = self.seaweedfs_binds(store)
+            for server, (_, http, grpc) in binds.items():
+                self.assertEqual(http, grpc, server)
+            column = {server: (ports, words[http]) for server, (ports, http, _) in binds.items()}
+            (listen,) = re.findall(r'^\s*listen (\d+);', config, re.M)
+            column['nginx (publishes S3)'] = ([int(listen)], 'every interface')
+            columns.append(column)
+        default, exposed = columns
+        opened = [server for server in default if default[server] != exposed[server]]
+        kept = [server for server in binds if exposed[server][1] == 'loopback']
+        self.assertEqual((opened, kept), (['master', 'volume', 'filer', 'S3'], ['admin']))
+
+        rows = re.findall(r'^\| ([^|]+) \| ([0-9, ]+) \| (loopback|every interface) \| (loopback|every interface) \|$', (ROOT / 'README.md').read_text(), re.M)
+        self.assertEqual({name.lower(): ([int(p) for p in ports.split(', ')], off, over) for name, ports, off, over in rows},
+                         {server.lower(): (*default[server], exposed[server][1]) for server in default})
+        self.assertEqual(len(rows), len(default))
+
+        # Every other text that names the option says the same thing in the same words.
+        said = [f"{', '.join(opened[:-1])} and {opened[-1]} servers listen on every interface", f'the {kept[0]} server stays on loopback',
+                'It changes the listen address only']
+        texts = {name: ' '.join(re.sub(r'^\s*# ?', '', (ROOT / name).read_text(), flags=re.M).split())
+                 for name in ('README.md', 'chart/langfuse-stack/values.yaml', 'docs/lessons.md', 'chart/langfuse-stack/README.md')}
+        # A released entry is history; only the one being written has to match.
+        unreleased = re.search(r'^## \[Unreleased\]\n(.*?)(?=^## \[|\Z)', (ROOT / 'CHANGELOG.md').read_text(), re.M | re.S).group(1)
+        if 'exposeInternalPorts' in unreleased:
+            texts['CHANGELOG.md'] = ' '.join(unreleased.split())
+        for name, text in texts.items():
+            for words_ in said:
+                with self.subTest(file=name, says=words_):
+                    self.assertIn(words_, text)
+
+    def test_object_store_at_every_known_version(self):
+        digest = '@sha256:' + 'a' * 64
+        for (major, minor), exposed in itertools.product(SEAWEEDFS_DEFAULTS, ('false', 'true')):
+            with self.subTest(version=f'{major}.{minor}', exposed=exposed):
+                objects = self.store_objects('--set', f'images.objectStore=example/seaweedfs:{major}.{minor}{digest}',
+                                             '--set', f'objectStorage.inCluster.exposeInternalPorts={exposed}')
+                self.check_object_store(copy.deepcopy(objects), exposed == 'true')
+                store = next(o for o in objects if o['kind'] == 'Deployment' and o['metadata']['name'] == 'langfuse-object-store')
+                binds = self.seaweedfs_binds(pod_template(store)['spec']['containers'][0])
+                self.assertEqual(binds['admin'][1:], ('127.0.0.1', '127.0.0.1'))
+                for server in ('master', 'volume', 'filer', 'S3'):
+                    self.assertEqual(set(binds[server][1:]), {'0.0.0.0' if exposed == 'true' else '127.0.0.1'}, server)
+
+    def test_redis_password_is_not_a_process_argument(self):
+        passwords = ('plain', 'a "quoted" \\ $HOME `id` \'pass\'', 'caf\u00e9', 'ends in newlines\n\n', 'ends in crlf\r\n', 'one\ntwo\rthree', '\n')
+        for engine in ('redis', 'valkey'):
+            redis = pod_template(next(o for o in render('--set', f'redis.engine={engine}') if o['metadata']['name'] == 'langfuse-redis' and o['kind'] == 'StatefulSet'))['spec']['containers'][0]
+            # The kubelet expands $(NAME) into the argument list.
+            self.assertNotIn('$(REDIS_AUTH)', json.dumps(redis.get('command', []) + redis['args']))
+            for password in passwords:
+                with self.subTest(engine=engine, password=password), tempfile.TemporaryDirectory() as directory:
+                    # Stand in for the image's entrypoint: show the arguments and the config on stdin.
+                    entrypoint = pathlib.Path(directory) / 'docker-entrypoint.sh'
+                    entrypoint.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\necho ---\ncat\n')
+                    entrypoint.chmod(0o755)
+                    out = subprocess.run(redis['args'], env={'PATH': f'{directory}:/usr/bin:/bin', 'REDIS_AUTH': password}, capture_output=True, check=True).stdout.decode()
+                    arguments, config = out.split('---\n')
+                    self.assertEqual(arguments.splitlines()[:2], [f'{engine}-server', '-'])
+                    if password.strip():
+                        self.assertNotIn(password.strip(), arguments)
+                    # One directive on one line, every byte as \xHH, so the server gets the exact Secret value.
+                    quoted = re.fullmatch(r'requirepass "((?:\\x[0-9a-f]{2})+)"\n', config)
+                    self.assertIsNotNone(quoted, config)
+                    self.assertEqual(bytes.fromhex(quoted[1].replace('\\x', '')), password.encode())
+
+    def test_redis_does_not_start_when_the_password_cannot_be_encoded(self):
+        for engine in ('redis', 'valkey'):
+            with self.subTest(engine=engine), tempfile.TemporaryDirectory() as directory:
+                redis = pod_template(next(o for o in render('--set', f'redis.engine={engine}') if o['metadata']['name'] == 'langfuse-redis' and o['kind'] == 'StatefulSet'))['spec']['containers'][0]
+                for name, body in (('docker-entrypoint.sh', 'echo started'), ('od', 'exit 127')):
+                    stub = pathlib.Path(directory) / name
+                    stub.write_text(f'#!/bin/sh\n{body}\n')
+                    stub.chmod(0o755)
+                result = subprocess.run(redis['args'], env={'PATH': f'{directory}:/usr/bin:/bin', 'REDIS_AUTH': 'secret'}, text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn('started', result.stdout)
 
     def test_chart_metadata(self):
         chart = yaml_docs((CHART / 'Chart.yaml').read_text())[0]

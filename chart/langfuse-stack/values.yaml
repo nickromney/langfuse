@@ -10,21 +10,22 @@ podAnnotations: {}
 # Every image must be pinned to an exact tag and digest; the chart refuses
 # floating tags such as `:4` or `:latest`.
 images:
-  web: docker.io/langfuse/langfuse:4.99.0@sha256:fe8515dcdbf7c3bc75ac5a48d644e76aad925f843c532cf30ffb381843896eed
-  worker: docker.io/langfuse/langfuse-worker:4.99.0@sha256:973218e5588f79a87ba9a52d4bda92e921cc72399d2804bf102db30a5f121103
+  web: docker.io/langfuse/langfuse:4.101.0@sha256:4992628a2ba61e49224819c66a7de2aac7a0c7255ee51e1023ee492480ca0a47
+  worker: docker.io/langfuse/langfuse-worker:4.101.0@sha256:870d9eda1a14f7667a13c2078a966a5968e932ac156f23651737d488a7729a85
   # Langfuse v4 needs ClickHouse >= 25.12. 26.3 is an LTS line.
-  clickhouse: docker.io/clickhouse/clickhouse-server:26.3.76.2@sha256:91acb754af1a42f34b92e42dc1f3d286a3165330dd7f177c67aca59f38562c4e
+  clickhouse: docker.io/clickhouse/clickhouse-server:26.3.79.6@sha256:c85e612e088dc93d4850fdc79872705845d9343fa19e422b1b2ac3b9da0eb496
   # Langfuse v4 needs Redis >= 7.0 or Valkey >= 8.0; redis.engine picks one.
-  redis: docker.io/library/redis:8.8.4-alpine@sha256:1273af45b299d2b8b60d0e400d90aa6c2c5b1794f01d6a7ca60ff3ba6e65efb5
-  valkey: docker.io/valkey/valkey:8.1.12-alpine@sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7
+  redis: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+  valkey: docker.io/valkey/valkey:8.1.13-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
   # Used only when postgres.mode is inCluster. Same major as the Flexible
   # Server root (16) so an in-cluster proof says something about the managed one.
-  postgres: docker.io/library/postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
-  wait: docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
-  smoke: docker.io/curlimages/curl:8.19.0@sha256:c03110c736db81bbe1be0296f1f1608c81b954b01626bdfb0a8f84e5bd00ff3c
-  # Used only when webTls.enabled.
-  webTls: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
-  objectStore: docker.io/chrislusf/seaweedfs:4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15
+  postgres: docker.io/library/postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+  wait: docker.io/library/busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+  smoke: docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+  # nginx: the TLS proxy (webTls.enabled) and the S3 proxy in the object store's
+  # pod (objectStorage.inCluster.enabled).
+  webTls: docker.io/nginx/nginx-unprivileged:1.31.11-alpine@sha256:7ed6972cf804e680256d3dabe6e60e74eb47ea5ca385e9bb82e49d534cc9d6c5
+  objectStore: docker.io/chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
 
 # NEXTAUTH_URL. Phase (a) has no route, so the UI is reached by
 # `kubectl port-forward svc/langfuse-web 3000:3000`.
@@ -100,6 +101,17 @@ objectStorage:
     endpoint: ""
   inCluster:
     enabled: false
+    # SeaweedFS also runs master, volume, filer and admin servers. They listen on
+    # loopback, and only S3 (8333) is on the pod address. To look at one, use
+    # `kubectl port-forward deploy/langfuse-object-store 8888`, which reaches loopback
+    # (8888 is the filer, 12535 the admin UI).
+    # When true, the master, volume, filer and S3 servers listen on every interface;
+    # the admin server stays on loopback. It changes the listen address only: the
+    # Service, the container ports and the chart's network policies still open 8333
+    # alone. So another pod reaches the rest by pod address, and only under
+    # networkPolicy.flavor none or a policy of your own that admits it. Master, volume
+    # and filer ask for no credentials: admit only clients you trust with all the data.
+    exposeInternalPorts: false
 
 # Headless initialisation (LANGFUSE_INIT_*). Org must exist before project/user.
 init:

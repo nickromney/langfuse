@@ -19,6 +19,6 @@ uv run pytest
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 uv run python -m otel_demo.main
 ```
 
-Build the image from this directory with `docker build -t otel-demo:dev .`. The Kubernetes manifests create the `demo` namespace, a one-shot Job and network policies. Load the image into the cluster before applying them. Network policy enforcement depends on the cluster's networking implementation, and DNS must be reachable in `kube-system`.
+Build the image from this directory with `docker build -t otel-demo:dev .`. The build installs the exact versions in `uv.lock` and fails if the lock does not match `pyproject.toml`. The Kubernetes manifests create the `demo` namespace, a one-shot Job and network policies. Load the image into the cluster before applying them. Network policy enforcement depends on the cluster's networking implementation, and DNS must be reachable in `kube-system`.
 
 The Docker base image is pinned to an exact version tag and a digest. `make check-versions` at the repository root enforces both.

@@ -593,4 +593,4 @@ require('./scripts/lib/list-events.js');
         self.assertEqual(config['customManagers'][1]['datasourceTemplate'], 'helm')
         result = subprocess.run(['python3', 'scripts/lib/check_versions.py'], cwd=ROOT, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('metrics-server chart 3.13.1', result.stdout)
+        self.assertIn('metrics-server chart 3.14.0', result.stdout)

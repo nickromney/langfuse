@@ -1,5 +1,44 @@
+{{- /*
+Every SeaweedFS server in the pod (master, volume, filer, S3 and their gRPC ports)
+listens on one shared address, and only S3 asks for credentials. They listen on
+loopback, and this proxy publishes S3 alone on the pod address. It forwards TCP
+untouched, so S3 request signatures stay valid.
+*/ -}}
+{{- define "langfuse.objectStoreProxyConfig" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: langfuse-object-store
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- include "langfuse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: object-store
+data:
+  nginx.conf: |
+    pid /tmp/nginx.pid;
+    worker_processes 1;
+    error_log /dev/stderr warn;
+    events {
+      worker_connections 1024;
+    }
+    stream {
+      server {
+        listen 8333;
+        # Written at start where the node has IPv6; nginx exits on it elsewhere.
+        include /tmp/listen-ipv6*.conf;
+        proxy_pass 127.0.0.1:8334;
+      }
+    }
+{{- end }}
 {{- if .Values.objectStorage.inCluster.enabled }}
 {{- if ne .Values.objectStorage.mode "s3" }}{{ fail "in-cluster object storage requires s3 mode" }}{{ end }}
+{{- /* major.minor of the image tag; langfuse.pinned guarantees both parts. */}}
+{{- $version := regexReplaceAll "^.*:([0-9]+\\.[0-9]+)[^:@]*@sha256:.*$" (include "langfuse.pinned" .Values.images.objectStore) "${1}" }}
+{{ include "langfuse.objectStoreProxyConfig" . }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,10 +58,9 @@ spec:
       app.kubernetes.io/component: object-store
   template:
     metadata:
-      {{- with $.Values.podAnnotations }}
       annotations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- with (omit $.Values.podAnnotations "checksum/config" "checksum/secret" "checksum/certificate" "langfuse-stack/postgres-data") }}{{ toYaml . | nindent 8 }}{{- end }}
+        checksum/config: {{ (include "langfuse.objectStoreProxyConfig" . | fromYaml).data | toJson | sha256sum }}
       labels:
         {{- include "langfuse.podLabels" . | nindent 8 }}
         app.kubernetes.io/component: object-store
@@ -41,7 +79,29 @@ spec:
           image: {{ include "langfuse.pinned" .Values.images.objectStore }}
           args:
             - mini
+            {{- if .Values.objectStorage.inCluster.exposeInternalPorts }}
             - -ip.bind=0.0.0.0
+            {{- else }}
+            - -ip=127.0.0.1
+            - -ip.bind=127.0.0.1
+            {{- end }}
+            - -s3.port=8334
+            # Gateways the chart does not use; WebDAV has no authentication.
+            - -webdav=false
+            - -s3.port.iceberg=0
+            - -s3.port.lance=0
+            # Each flag below is passed only from the SeaweedFS version whose default needs
+            # turning off: mini exits on a flag it does not know, and images.objectStore
+            # may still hold an older pin.
+            {{- if semverCompare ">=4.56" $version }}
+            # Keep the unauthenticated admin UI off -ip.bind.
+            - -admin.allowInsecureBind=false
+            {{- end }}
+            {{- if semverCompare ">=4.57" $version }}
+            # Langfuse uses neither the message queue broker nor the vector engine.
+            - -mq.broker=false
+            - -vector=false
+            {{- end }}
           env:
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
@@ -55,13 +115,12 @@ spec:
                   key: {{ .Values.secretKeys.s3SecretAccessKey }}
             - name: S3_BUCKET
               value: {{ .Values.objectStorage.s3.bucket | quote }}
-          ports:
-            - name: s3
-              containerPort: 8333
+          # The kubelet cannot reach loopback, and the proxy accepts connections before the store does.
           readinessProbe:
-            tcpSocket:
-              port: s3
+            exec:
+              command: [nc, -z, -w, "2", 127.0.0.1, "8334"]
             periodSeconds: 5
+            timeoutSeconds: 3
           # These resource estimates have not been measured.
           resources:
             requests:
@@ -80,11 +139,52 @@ spec:
               mountPath: /tmp
             - name: data
               mountPath: /data
+        - name: object-store-proxy
+          image: {{ include "langfuse.pinned" .Values.images.webTls }}
+          command:
+            - sh
+            - -c
+            - |
+              if [ -f /proc/net/if_inet6 ]; then echo 'listen [::]:8333;' > /tmp/listen-ipv6.conf; fi
+              exec nginx -g 'daemon off;'
+          ports:
+            - name: s3
+              containerPort: 8333
+          readinessProbe:
+            tcpSocket:
+              port: s3
+            periodSeconds: 5
+          # These resource estimates have not been measured.
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 250m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: proxy-config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: proxy-tmp
+              mountPath: /tmp
       volumes:
         - name: tmp
           emptyDir: {}
         - name: data
           emptyDir: {}
+        - name: proxy-config
+          configMap:
+            name: langfuse-object-store
+        - name: proxy-tmp
+          emptyDir:
+            sizeLimit: 16Mi
 ---
 apiVersion: v1
 kind: Service
