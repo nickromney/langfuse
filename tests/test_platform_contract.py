@@ -470,13 +470,15 @@ class PlatformContract(unittest.TestCase):
                 with self.subTest(file=name, says=words_):
                     self.assertIn(words_, text)
 
-    def test_object_store_admin_stays_on_loopback(self):
+    def test_object_store_at_every_known_version(self):
         digest = '@sha256:' + 'a' * 64
-        for (_, minor), exposed in itertools.product(SEAWEEDFS_DEFAULTS, ('false', 'true')):
-            with self.subTest(version=f'4.{minor}', exposed=exposed):
-                containers, _, _ = self.object_store('--set', f'images.objectStore=example/seaweedfs:4.{minor}{digest}',
-                                                     '--set', f'objectStorage.inCluster.exposeInternalPorts={exposed}')
-                binds = self.seaweedfs_binds(containers['object-store'])
+        for (major, minor), exposed in itertools.product(SEAWEEDFS_DEFAULTS, ('false', 'true')):
+            with self.subTest(version=f'{major}.{minor}', exposed=exposed):
+                objects = self.store_objects('--set', f'images.objectStore=example/seaweedfs:{major}.{minor}{digest}',
+                                             '--set', f'objectStorage.inCluster.exposeInternalPorts={exposed}')
+                self.check_object_store(copy.deepcopy(objects), exposed == 'true')
+                store = next(o for o in objects if o['kind'] == 'Deployment' and o['metadata']['name'] == 'langfuse-object-store')
+                binds = self.seaweedfs_binds(pod_template(store)['spec']['containers'][0])
                 self.assertEqual(binds['admin'][1:], ('127.0.0.1', '127.0.0.1'))
                 for server in ('master', 'volume', 'filer', 'S3'):
                     self.assertEqual(set(binds[server][1:]), {'0.0.0.0' if exposed == 'true' else '127.0.0.1'}, server)
