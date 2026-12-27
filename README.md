@@ -260,6 +260,8 @@ The Job waits for Langfuse to make its own organization (`init.orgId`) first, so
 
 The in-cluster object store's pod listens on these ports. `kubectl port-forward deploy/langfuse-object-store 8888` reaches one on loopback: 8888 is the filer, and 12535 is the admin UI.
 
+That is enough to look at a server, with no option set.
+
 | Server | Ports | Default | With `exposeInternalPorts` |
 | --- | --- | --- | --- |
 | Admin | 12535, 22535, 23646, 33646 | loopback | loopback |
@@ -269,7 +271,15 @@ The in-cluster object store's pod listens on these ports. `kubectl port-forward 
 | S3 | 8334, 18334 | loopback | every interface |
 | Volume | 9340, 19340 | loopback | every interface |
 
-`tests/test_platform_contract.py` checks this table against the rendered arguments.
+Each server has an HTTP port, and a gRPC port 10000 above it. Admin answers on two pairs.
+
+What the servers ask of a caller:
+
+- Master, volume and filer ask for no credentials, on HTTP or gRPC. Admit only clients you trust with everything in the store.
+- S3 on 8333 and 8334 asks for the access key.
+- S3's gRPC port, 18334, does not take the access key. Its calls manage users, policies and expired objects. They work from inside the pod and are refused from anywhere else, unless SeaweedFS has a signing key (`jwt.filer_signing.key`), which the chart does not set; then they need a token signed with it.
+
+`tests/test_platform_contract.py` holds the pod, its Service and its policies to this section, for every policy flavour and with the option on and off. It takes the ports from the rendered arguments and, where no argument sets one, from its table of SeaweedFS defaults, which cites the upstream source. It fails for a SeaweedFS version that is not in that table. It does not start the image.
 
 ### Labels and Secrets
 
