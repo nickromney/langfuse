@@ -125,7 +125,7 @@ A "blocked" check only counts when the probe pod in the preceding connectivity c
 
 Earlier the same day, the 7-check version of the proof passed from an empty cluster with `REDIS_ENGINE=valkey` (228 s) and with Redis (219 s). The 13-check version has been run with Redis only.
 
-On 2026-12-08, with three checks added for [changing the password](#changing-the-password), all 16 passed on kind with Redis.
+On 2026-12-08, with three checks added for [changing the password](#changing-the-password), all 16 passed on kind with Redis. On 2026-12-16, all 16 passed again from an empty cluster with Langfuse 4.99.0. The images now pinned, including Langfuse 4.101.0, have not been run on a cluster yet.
 
 The 13-check result is one run on one machine. It does not cover Valkey under the 13 checks (the 7-check run covers it), persistence turned on, the TLS proxy, the smoke hook (`bootstrap.enabled`), the Cilium policy flavour, external PostgreSQL or Redis, Azure Blob storage, AKS or EKS.
 

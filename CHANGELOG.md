@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- **Before you upgrade:** new images and arguments replace every in-cluster pod once, and a pod that keeps its data on an `emptyDir` starts empty.
+  - The in-cluster object store always does. It loses every stored event and media file, including events that are queued but not yet processed.
+  - PostgreSQL does unless `postgres.inCluster.persistence.enabled` is on; it is off by default. It loses users, projects, API keys and settings. Langfuse makes the first user and project again from the Secret.
+  - Redis or Valkey does unless `redis.persistence.enabled` is on; it is off by default. It loses queued jobs.
+  - ClickHouse keeps its data on a volume. External PostgreSQL, Redis and object storage are not affected.
 - Langfuse web and worker move from 4.99.0 to 4.101.0, both pinned by tag and digest. The chart `appVersion` follows. PostgreSQL migrations run on start.
 - Redis 8.12.2, Valkey 8.1.13, ClickHouse 26.3.79.6, SeaweedFS 4.58, curl 8.24.0 (smoke hook), OpenTelemetry collector 0.167.0 (kind proof), and rebuilt digests for PostgreSQL 16.16 and BusyBox 1.37.0.
 - The TLS proxy image moves from `nginxinc/nginx-unprivileged` 1.31.7 to `nginx/nginx-unprivileged` 1.31.11. A registry allow-list or mirror needs the new name.
@@ -14,8 +19,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
-- The in-cluster object store no longer starts the SeaweedFS WebDAV, Iceberg and Lance gateways. The chart uses only S3, and WebDAV answered on every interface without authentication. The SeaweedFS master, volume and filer ports still listen on every interface, so keep a network policy in front of the store.
-- The in-cluster Redis and Valkey password is no longer a process argument. The server reads it from standard input. With Valkey it stayed readable in the process list for as long as the pod ran. The Redis pod restarts once on upgrade. Without `redis.persistence.enabled`, which is off by default, that restart empties it, including queued jobs.
+- The in-cluster object store no longer starts the SeaweedFS WebDAV, Iceberg and Lance gateways. The chart uses only S3, and WebDAV answered on every interface without authentication. The SeaweedFS master, volume and filer ports still listen on every interface, so keep a network policy in front of the store. The changed arguments replace the store's pod, which empties it; see **Before you upgrade** above.
+- The in-cluster Redis and Valkey password is no longer a process argument. The server reads it from standard input. With Valkey it stayed readable in the process list for as long as the pod ran. The Redis pod restarts once on upgrade; see **Before you upgrade** above.
 - The demo image installs the versions in `uv.lock`. It used to resolve transitive packages again at each build.
 
 ### Security
