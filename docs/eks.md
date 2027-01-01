@@ -8,7 +8,21 @@
 
 Set `objectStorage.mode: s3` and leave `objectStorage.s3.endpoint` empty, so the S3 client uses AWS's own endpoints. Set `objectStorage.s3.region` and `bucket`. `deploy/eks/values.yaml` sets `forcePathStyle: false` for AWS S3; the chart's default is `true`, which suits the in-cluster store. Create the bucket first, as Langfuse does not create it for you.
 
-Credentials today are static keys in the Secret (`s3-access-key-id` and `s3-secret-access-key`). The chart always reads both keys from the Secret for S3 mode, so a role-only setup does not work yet. Using an IAM role through IRSA or EKS Pod Identity is the intended follow-up. Whether Langfuse's S3 client picks up the default AWS credential chain when the keys are unset needs checking in the Langfuse source and in a test; do not rely on it until then.
+S3 mode reads its credentials from two keys in the Secret, `s3-access-key-id` and `s3-secret-access-key`; set both. Support for an IAM role through IRSA or EKS Pod Identity is planned. [Langfuse's storage page](https://langfuse.com/self-hosting/deployment/infrastructure/blobstorage) describes the role.
+
+Make the keys for an IAM user that has this one policy and nothing else. It is what Langfuse documents:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::BUCKET" },
+    { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": "arn:aws:s3:::BUCKET/*" }
+  ]
+}
+```
+
+Add `s3:DeleteObject` on `BUCKET/*` only if you use Langfuse's data retention. A bucket encrypted with your own KMS key also needs rights on that key. Nothing in the chart creates a bucket or changes its settings, so it needs no rights for that.
 
 ### Storage class: gp3
 
@@ -36,7 +50,7 @@ The same sizing arithmetic applies as on any cluster: about 2.5 GiB for the Lang
 
 ## Open questions
 
-- Does Langfuse's S3 client use the default AWS credential chain (IRSA, Pod Identity) when the key variables are unset? If not, can the chart avoid requiring the Secret keys?
+- Langfuse documents an IAM role for S3. How should the chart leave out the Secret keys, and does a role through IRSA or Pod Identity then work on EKS?
 - Which S3 settings does AWS S3 need beyond endpoint, region, bucket and path style (for example, server-side encryption)?
 - Is the open-to-any-address `kubernetes` egress acceptable for RDS and ElastiCache, or do you need your own address-range policy?
 - Does TLS handling work unchanged against ElastiCache?
